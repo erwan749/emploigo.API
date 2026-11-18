@@ -1,0 +1,59 @@
+# Environnement local complet : PostgreSQL + PostGIS et l'API.
+#   docker compose up -d --build
+#   docker compose run --rm api node scripts/migrate.js
+#   docker compose run --rm -e NODE_ENV=development api node scripts/seed-dev.js
+name: emploigo-api
+services:
+  postgres:
+    # PostgreSQL 18 + PostGIS, construit comme dans le dépôt d'origine (image multi-architecture).
+    image: emploigo/postgres
+    build: ./docker/postgres
+    environment:
+      POSTGRES_DB: emploigo
+      POSTGRES_USER: emploigo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-local-development-only}
+    ports:
+      - '127.0.0.1:${DB_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U emploigo -d emploigo']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DATABASE_URL: postgres://emploigo:${DB_PASSWORD:-local-development-only}@postgres:5432/emploigo
+      JWT_SECRET: ${JWT_SECRET:?Définir JWT_SECRET (32 caractères au moins) dans .env}
+      MAIL_MODE: ${MAIL_MODE:-log}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-EmploiGo <no-reply@emploigo.local>}
+      RESET_PASSWORD_URL: ${RESET_PASSWORD_URL:-emploigo://reinitialiser-mot-de-passe}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - '127.0.0.1:${API_PORT:-3000}:3000'
+    volumes:
+      - establishment-images:/app/data/establishment-images:ro
+    # Journaux JSON sur stdout, avec rotation : à brancher sur la collecte (syslog-ng, Loki).
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres-data:
+  establishment-images:
