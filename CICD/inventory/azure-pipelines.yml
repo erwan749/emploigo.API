@@ -1,6 +1,3 @@
-cd /c/Users/Florian/Documents/emploiGo.API/emploiGo.API
-
-cat << 'EOF' > CICD/azure-pipelines.yml
 trigger:
   branches:
     include:
@@ -55,4 +52,3 @@ steps:
       rm -f $(PARAMS_FILE)
     condition: always()
     displayName: "Nettoyer PARAMS_FILE"
-EOF
