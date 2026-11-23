@@ -29,13 +29,13 @@ steps:
 
   - script: |
       echo "=== Génération du fichier de paramètres Ansible ==="
-      cat << JSON > $(PARAMS_FILE)
-       {
+      cat << JSON > "$(PARAMS_FILE)"
+      {
         "build_version": "$(Build.BuildId)",
         "artifact_path": "$(Build.ArtifactStagingDirectory)/$(ARTIFACT_NAME)",
         "migration_command": "npm run migrate"
-       }
-    JSON
+      }
+      JSON
     displayName: "Générer PARAMS_FILE JSON"
 
   - script: |
@@ -50,6 +50,6 @@ steps:
     displayName: "Déployer via Ansible (DB, API, Validation)"
 
   - script: |
-      rm -f $(PARAMS_FILE)
+      rm -f "$(PARAMS_FILE)"
     condition: always()
     displayName: "Nettoyer PARAMS_FILE"
