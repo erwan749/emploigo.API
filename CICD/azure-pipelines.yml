@@ -2,77 +2,97 @@ trigger:
   branches:
     include:
       - dev
-
+ 
 pr: none
-
+ 
 pool:
   name: Default
   demands:
     - agent.name -equals Ansible
-
+ 
 steps:
   - checkout: self
     clean: true
-
+ 
+  # 1. Installer les dependances
   - bash: |
       set -euo pipefail
       node --version
       npm --version
       npm ci
-      npm test
-    displayName: "Tester l'API"
-
+    displayName: "Installer les dependances API"
+ 
+  # 2. Tests sans connexion PostgreSQL
   - bash: |
       set -euo pipefail
-
-      ARCHIVE="$(Build.ArtifactStagingDirectory)/api-$(Build.BuildId).tar.gz"
-
+      node --test test/rules.test.js
+    displayName: "Tester les regles API"
+ 
+  # 3. Construire l'archive applicative
+  - bash: |
+      set -euo pipefail
+ 
+      ARCHIVE="$BUILD_ARTIFACTSTAGINGDIRECTORY/emploigo-api-${BUILD_BUILDID}.tar.gz"
+ 
+      mkdir -p "$BUILD_ARTIFACTSTAGINGDIRECTORY"
+ 
       tar -czf "$ARCHIVE" \
         --exclude=.git \
         --exclude=CICD \
         --exclude=node_modules \
-        --exclude=.env \
-        --exclude='.env.*' \
-        .
-
+        --exclude=test \
+        --exclude='.env*' \
+        --exclude='*.key' \
+        --exclude='*.pem' \
+        --exclude='*.p12' \
+        -C "$BUILD_SOURCESDIRECTORY" .
+ 
       test -s "$ARCHIVE"
-    displayName: "Preparer l'archive API"
-
+ 
+      echo "Archive API generee."
+    displayName: "Creer l'archive API"
+ 
+  # 4. Deployer et valider avec les playbooks locaux
   - bash: |
       set -euo pipefail
       umask 077
-
-      PARAMS_FILE="$(mktemp /tmp/emploigo-api.XXXXXX.json)"
-      trap 'rm -f "$PARAMS_FILE"' EXIT
-
+ 
+      PARAMS_FILE="$(mktemp /tmp/emploigo-deploy.XXXXXX)"
       export PARAMS_FILE
-
+ 
+      trap 'rm -f "$PARAMS_FILE"' EXIT
+ 
       python3 - <<'PY'
       import json
       import os
-
+ 
+      assert os.environ["BUILD_SOURCEBRANCH"] == "refs/heads/dev"
+ 
       params = {
           "deploy_env": "dev",
           "git_branch": "dev",
           "git_commit": os.environ["BUILD_SOURCEVERSION"],
-          "release_version": os.environ["BUILD_BUILDID"],
+          "release_version": "build_" + os.environ["BUILD_BUILDID"],
           "artifact_path": os.path.join(
               os.environ["BUILD_ARTIFACTSTAGINGDIRECTORY"],
-              "api-" + os.environ["BUILD_BUILDID"] + ".tar.gz"
+              "emploigo-api-" + os.environ["BUILD_BUILDID"] + ".tar.gz"
           )
       }
-
+ 
       with open(os.environ["PARAMS_FILE"], "w") as f:
           json.dump(params, f)
       PY
-
+ 
       cd /opt/ansible
-
-      ansible-playbook -i inventory/pipeline.yml \
+ 
+      ansible-playbook \
+        -i inventory/pipeline.yml \
         deploy/api.yml \
         --extra-vars "@$PARAMS_FILE"
-
-      ansible-playbook -i inventory/pipeline.yml \
+ 
+      ansible-playbook \
+        -i inventory/pipeline.yml \
         deploy/validate.yml \
         --extra-vars "@$PARAMS_FILE"
-    displayName: "Deployer l'API avec Ansible"
+ 
+    displayName: "Deployer et valider l'API"
