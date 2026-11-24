@@ -1,0 +1,199 @@
+---
+- name: Validation des agents sur les 7 LXC
+  hosts: lxc
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Verifier Node Exporter
+      ansible.builtin.command: systemctl is-active prometheus-node-exporter
+      register: node_status
+      changed_when: false
+      failed_when: node_status.stdout != 'active'
+
+    - name: Verifier Alloy
+      ansible.builtin.command: systemctl is-active alloy
+      register: alloy_status
+      changed_when: false
+      failed_when: alloy_status.stdout != 'active'
+
+    - name: Tester Node Exporter
+      check_mode: false
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9100/metrics
+        status_code: 200
+      changed_when: false
+
+- name: Validation du controleur Ansible
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Verifier Node Exporter et Alloy
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - "{{ item }}"
+      loop:
+        - prometheus-node-exporter
+        - alloy
+      changed_when: false
+
+    - name: Tester Node Exporter local
+      check_mode: false
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9100/metrics
+        status_code: 200
+
+- name: Validation Prometheus
+  hosts: prometheus
+  gather_facts: false
+
+  tasks:
+    - name: Tester Prometheus
+      check_mode: false
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9090/-/ready
+        status_code: 200
+
+    - name: Recuperer les cibles
+      check_mode: false
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9090/api/v1/targets
+        return_content: true
+      register: targets
+
+    - name: Verifier toutes les cibles
+      ansible.builtin.assert:
+        that:
+          - targets.json.status == 'success'
+          - >-
+            (targets.json.data.activeTargets
+            | rejectattr('health', 'equalto', 'up')
+            | list | length) == 0
+          - >-
+            (targets.json.data.activeTargets
+            | selectattr('labels.job', 'equalto', 'node_exporter')
+            | list | length) == 8
+          - >-
+            (targets.json.data.activeTargets
+            | selectattr('labels.job', 'equalto', 'postgresql_exporter')
+            | list | length) == 1
+
+- name: Validation Loki HTTPS
+  hosts: loki
+  gather_facts: false
+
+  tasks:
+    - name: Tester Loki
+      check_mode: false
+      ansible.builtin.uri:
+        url: https://192.168.30.20:3100/ready
+        ca_path: /etc/emploi-go/tls/ca.crt
+        status_code: 200
+      register: loki_ready
+      retries: 5
+      delay: 2
+      until: loki_ready.status == 200
+
+    - name: Recuperer les hotes Loki
+      check_mode: false
+      ansible.builtin.uri:
+        url: https://192.168.30.20:3100/loki/api/v1/label/host/values?since=24h
+        ca_path: /etc/emploi-go/tls/ca.crt
+        return_content: true
+        timeout: 15
+      register: loki_hosts
+
+    - name: Verifier les 8 hotes
+      ansible.builtin.assert:
+        that:
+          - loki_hosts.json.status == 'success'
+          - >-
+            (expected_hosts | difference(loki_hosts.json.data) | length) == 0
+      vars:
+        expected_hosts:
+          - ansible
+          - grafana
+          - node-api
+          - loki
+          - ntp
+          - postgresql
+          - prometheus
+          - traefik
+
+- name: Validation PostgreSQL Exporter
+  hosts: postgresql
+  gather_facts: false
+
+  tasks:
+    - name: Lire les metriques PostgreSQL
+      check_mode: false
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9187/metrics
+        return_content: true
+      register: pg_metrics
+
+    - name: Verifier PostgreSQL
+      ansible.builtin.assert:
+        that:
+          - "'pg_up 1' in pg_metrics.content"
+
+- name: Validation Grafana
+  hosts: grafana
+  gather_facts: false
+
+  tasks:
+    - name: Tester Grafana
+      check_mode: false
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/health
+        status_code: 200
+
+- name: Validation Traefik
+  hosts: traefik
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Verifier Traefik
+      ansible.builtin.command: systemctl is-active traefik
+      changed_when: false
+
+    - name: Verifier son point d'entree HTTP
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 80
+        timeout: 5
+
+    - name: Verifier la configuration API
+      ansible.builtin.stat:
+        path: /etc/traefik/dynamic/api.yml
+      register: api_route
+
+    - name: Exiger la route API
+      ansible.builtin.assert:
+        that:
+          - api_route.stat.exists
+
+- name: Validation environnement Node.js
+  hosts: node-api
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Verifier Node.js
+      ansible.builtin.command: node --version
+      register: node_version
+      changed_when: false
+
+    - name: Verifier utilisateur applicatif
+      ansible.builtin.command: id emploigo
+      changed_when: false
+
+    - name: Afficher environnement
+      ansible.builtin.debug:
+        msg: "Node.js {{ node_version.stdout }} pret pour les developpeurs"
