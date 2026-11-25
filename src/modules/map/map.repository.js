@@ -80,6 +80,10 @@ function whereClauses(criteria, params) {
     const lat = params.named('latitude', criteria.area.latitude);
     where.push(`AND ST_DWithin(e.location, ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography, ${params.add(criteria.area.radiusMeters)})`);
   }
+   if (criteria.bounds) {
+    const { minLng, minLat, maxLng, maxLat } = criteria.bounds;
+    where.push(`AND e.location && ST_MakeEnvelope(${params.add(minLng)}, ${params.add(minLat)}, ${params.add(maxLng)}, ${params.add(maxLat)}, 4326)::geography`);
+  }
   if (criteria.sirets.length) where.push(`AND e.siret = ANY(${params.add(criteria.sirets)}::text[])`);
   return where.join('\n');
 }

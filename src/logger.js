@@ -13,6 +13,7 @@ export const logger = pino({
       'req.headers.authorization',
       'req.headers.cookie',
       'req.headers["search-area"]',
+      'req.headers["search-bounds"]',
       'req.headers["place-query"]',
       'password',
       'confirmation',

@@ -16,7 +16,9 @@ info:
     le `message` est lisible. Une limite de débit dépassée répond `429 RATE_LIMITED`.
 
     **Géolocalisation.** La position du jeune n'est envoyée que s'il le choisit, dans l'en-tête
-    `Search-Area` (jamais dans l'URL). Elle n'est ni enregistrée ni journalisée.
+    `Search-Area`, et la zone visible de la carte dans l'en-tête `Search-Bounds` (jamais dans
+    l'URL). Elles ne sont ni enregistrées ni journalisées.
+
   contact:
     name: Mission Locale de l'arrondissement de Dijon
   license:
@@ -424,6 +426,7 @@ paths:
         - { $ref: '#/components/parameters/Size' }
         - { $ref: '#/components/parameters/Transit' }
         - { $ref: '#/components/parameters/SearchArea' }
+        - { $ref: '#/components/parameters/SearchBounds' }
         - name: siret
           in: query
           description: Établissements d'un regroupement de points (200 au plus)
@@ -465,6 +468,7 @@ paths:
         - { $ref: '#/components/parameters/Size' }
         - { $ref: '#/components/parameters/Transit' }
         - { $ref: '#/components/parameters/SearchArea' }
+        - { $ref: '#/components/parameters/SearchBounds' }
       responses:
         '200':
           description: Points
@@ -785,6 +789,14 @@ components:
       description: |
         Cercle de recherche « longitude,latitude,rayon en km » (WGS 84, rayon de 1 à 6), par exemple
         `5.0415,47.3220,2`. La position passe dans un en-tête, jamais dans l'URL, et n'est pas conservée.
+      schema: { type: string }
+    SearchBounds:
+      name: Search-Bounds
+      in: header
+      description: |
+        Zone visible de la carte « minLng,minLat,maxLng,maxLat » (WGS 84), par exemple
+        `5.0250,47.3200,5.0450,47.3280`. Ne renvoie que les établissements situés dans ce
+        rectangle. Elle passe dans un en-tête, jamais dans l'URL, et n'est pas conservée.
       schema: { type: string }
 
   responses:

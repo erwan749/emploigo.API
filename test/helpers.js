@@ -15,6 +15,11 @@ export const PASSWORD = 'Ab1!xyzw';
 
 /** Base de test vide, migrée, avec le jeu de données fictif. */
 export async function resetDatabase() {
+  // Garde-fou : les tests vident la base, ils ne doivent jamais viser une base de dev ou de prod.
+  const base = new URL(process.env.DATABASE_URL).pathname.slice(1);
+  if (!base.endsWith('_test')) {
+    throw new Error(`Tests refusés : la base « ${base} » n'est pas une base de test (nom en *_test attendu)`);
+  }
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await client.connect();
   await client.query('DROP SCHEMA IF EXISTS reference CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');

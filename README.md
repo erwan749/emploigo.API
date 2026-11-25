@@ -16,7 +16,7 @@ Elle reprend le modèle de données et la logique de recherche du backend Java/S
 | Fiche entreprise : nom, adresse, secteur, métiers | `GET /api/establishments/{siret}` |
 | Favoris, « Je veux contacter », « J'ai postulé » | `/api/logbook/...` |
 | Historique des entreprises consultées | `/api/history` (noté automatiquement à chaque fiche ouverte) |
-| Géolocalisation volontaire, jamais conservée | En-tête `Search-Area`, ni stocké ni journalisé |
+| Géolocalisation volontaire, jamais conservée | En-têtes `Search-Area` et `Search-Bounds`, ni stockés ni journalisés |
 | Conteneuriser l'API et la base (OPS) | `Dockerfile`, `compose.yml` |
 
 ## Démarrer en local
@@ -81,7 +81,7 @@ openapi/openapi.yaml     contrat de l'API
 3. **Connexion** : `POST /api/auth/login { identifier, password }` (e-mail ou pseudo) → une session.
 4. Une session contient `accessToken` (JWT, 15 min) et `refreshToken` (30 jours). Envoyer `Authorization: Bearer <accessToken>` sur chaque appel. Garder le `refreshToken` dans un stockage chiffré.
 5. Sur `401 TOKEN_EXPIRED` : `POST /api/auth/refresh { refreshToken }` → nouvelle paire. L'ancien jeton ne sert plus (le réutiliser ferme la session : protection contre le vol).
-6. **Position** : seulement si le jeune l'accepte, dans l'en-tête `Search-Area: longitude,latitude,rayonKm` (ex. `5.0415,47.3220,2`), jamais dans l'URL.
+6. **Position** : seulement si le jeune l'accepte, dans l'en-tête `Search-Area: longitude,latitude,rayonKm` (ex. `5.0415,47.3220,2`), jamais dans l'URL. La zone visible de la carte passe de la même façon dans l'en-tête Search-Bounds: minLng,minLat,maxLng,maxLat (ex. 5.0250,47.3200,5.0450,47.3280).
 
 Les `operationId` de l'OpenAPI permettent de générer un client Kotlin (OpenAPI Generator). `DELETE /api/me` attend un corps JSON (`{ "password": "..." }`) : avec Retrofit, utiliser `@HTTP(method = "DELETE", hasBody = true)` ; Ktor l'accepte directement.
 
@@ -102,7 +102,7 @@ Les `operationId` de l'OpenAPI permettent de générer un client Kotlin (OpenAPI
 
 - `Dockerfile` : Node 24 Alpine, dépendances de production seulement, utilisateur non root, `HEALTHCHECK` sur `GET /api/ping` (vérifie aussi la base).
 - `compose.yml` : conteneur en lecture seule, `no-new-privileges`, rotation des journaux Docker.
-- Journaux **JSON sur stdout**, prêts pour la collecte puis Loki / Grafana. Les en-têtes `Authorization`, `Search-Area` et `Place-Query` sont masqués.
+- Journaux **JSON sur stdout**, prêts pour la collecte puis Loki / Grafana. Les en-têtes `Authorization`, `Search-Area`, `Place-Query` et `Search-Bounds` sont masqués.
 - Migrations : `node scripts/migrate.js` (verrou PostgreSQL : deux conteneurs ne migrent jamais en même temps). Puis appliquer `db/grants/api.sql` pour donner à l'API un rôle aux droits minimaux, distinct du propriétaire de la base.
 - En production : `NODE_ENV=production` impose `MAIL_MODE=smtp` et refuse un `JWT_SECRET` de moins de 32 caractères. Derrière un reverse proxy, mettre `TRUST_PROXY=1`.
 
