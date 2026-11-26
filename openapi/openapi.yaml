@@ -50,7 +50,7 @@ paths:
       summary: Vérifier que l'API et sa base répondent
       security: []
       responses:
-        '200':
+        "200":
           description: API joignable
           content:
             application/json:
@@ -59,7 +59,7 @@ paths:
                 required: [status]
                 properties:
                   status: { type: string, enum: [ok] }
-        '503':
+        "503":
           description: Base de données injoignable
 
   /api/avatars:
@@ -69,7 +69,7 @@ paths:
       summary: Lister les 3 avatars proposés à l'inscription
       security: []
       responses:
-        '200':
+        "200":
           description: Avatars
           content:
             application/json:
@@ -79,7 +79,7 @@ paths:
                 properties:
                   items:
                     type: array
-                    items: { $ref: '#/components/schemas/Avatar' }
+                    items: { $ref: "#/components/schemas/Avatar" }
 
   /api/auth/signup:
     post:
@@ -95,22 +95,30 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/SignupRequest' }
+            schema: { $ref: "#/components/schemas/SignupRequest" }
       responses:
-        '202':
+        "202":
           description: Inscription enregistrée, email envoyé
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/RegistrationResponse' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '409':
+              schema: { $ref: "#/components/schemas/RegistrationResponse" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "409":
           description: Pseudo déjà pris (`USERNAME_UNAVAILABLE`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '422':
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "422":
           description: Pseudo hors règle (`INVALID_USERNAME`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/Unavailable' }
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /api/auth/signup/resend:
     post:
@@ -128,19 +136,27 @@ paths:
               properties:
                 registrationId: { type: string, format: uuid }
       responses:
-        '202':
+        "202":
           description: Nouveau code envoyé, l'ancien ne vaut plus
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/RegistrationResponse' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '410':
+              schema: { $ref: "#/components/schemas/RegistrationResponse" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "410":
           description: Aucune inscription en cours (`NO_PENDING_REGISTRATION`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '429':
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "429":
           description: Un code vient de partir (`MAIL_RECENTLY_SENT`, en-tête Retry-After) ou limite de débit
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '503': { $ref: '#/components/responses/Unavailable' }
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /api/auth/signup/confirm:
     post:
@@ -160,27 +176,52 @@ paths:
               required: [registrationId, code]
               properties:
                 registrationId: { type: string, format: uuid }
-                code: { type: string, example: '123456', description: 'Espaces et tirets acceptés' }
-                username: { type: string, description: 'Autre pseudo, si celui de l’inscription a été pris' }
+                code:
+                  {
+                    type: string,
+                    example: "123456",
+                    description: "Espaces et tirets acceptés",
+                  }
+                username:
+                  {
+                    type: string,
+                    description: "Autre pseudo, si celui de l’inscription a été pris",
+                  }
       responses:
-        '201':
+        "201":
           description: Compte créé et connecté
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Session' }
-        '400':
+              schema: { $ref: "#/components/schemas/Session" }
+        "400":
           description: Entrée invalide (`INVALID_INPUT`) ou code incorrect (`INVALID_CODE`, avec `details.remainingAttempts`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '409':
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "409":
           description: Compte déjà existant (`ACCOUNT_ALREADY_EXISTS`) ou pseudo pris (`USERNAME_UNAVAILABLE`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '410':
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "410":
           description: Code expiré (`CODE_EXPIRED`), trop d'essais (`CODE_ATTEMPTS_EXCEEDED`) ou aucune inscription (`NO_PENDING_REGISTRATION`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '422':
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "422":
           description: Nouveau pseudo hors règle (`INVALID_USERNAME`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '429': { $ref: '#/components/responses/RateLimited' }
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /api/auth/login:
     post:
@@ -196,19 +237,28 @@ paths:
               type: object
               required: [identifier, password]
               properties:
-                identifier: { type: string, maxLength: 320, description: 'Email ou pseudo' }
+                identifier:
+                  {
+                    type: string,
+                    maxLength: 320,
+                    description: "Email ou pseudo",
+                  }
                 password: { type: string, format: password, maxLength: 128 }
       responses:
-        '200':
+        "200":
           description: Connecté
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Session' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401':
+              schema: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401":
           description: Identifiant ou mot de passe incorrect (`INVALID_CREDENTIALS`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '429': { $ref: '#/components/responses/RateLimited' }
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /api/auth/refresh:
     post:
@@ -221,16 +271,20 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/RefreshRequest' }
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
       responses:
-        '200':
+        "200":
           description: Nouvelle session
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Session' }
-        '401':
+              schema: { $ref: "#/components/schemas/Session" }
+        "401":
           description: Jeton inconnu, expiré, révoqué ou réutilisé (`INVALID_REFRESH_TOKEN`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
 
   /api/auth/logout:
     post:
@@ -242,9 +296,10 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/RefreshRequest' }
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
       responses:
-        '204': { description: 'Déconnecté (toujours, même avec un jeton inconnu)' }
+        "204":
+          { description: "Déconnecté (toujours, même avec un jeton inconnu)" }
 
   /api/auth/password/forgot:
     post:
@@ -263,7 +318,7 @@ paths:
               properties:
                 email: { type: string, format: email }
       responses:
-        '202':
+        "202":
           description: Demande prise en compte
           content:
             application/json:
@@ -271,8 +326,8 @@ paths:
                 type: object
                 properties:
                   message: { type: string }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '429': { $ref: '#/components/responses/RateLimited' }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /api/auth/password/reset:
     post:
@@ -293,7 +348,7 @@ paths:
                 password: { type: string, format: password }
                 confirmation: { type: string, format: password }
       responses:
-        '200':
+        "200":
           description: Mot de passe changé
           content:
             application/json:
@@ -302,13 +357,21 @@ paths:
                 required: [changed]
                 properties:
                   changed: { type: boolean }
-        '400':
+        "400":
           description: Entrée invalide, mot de passe trop faible (`WEAK_PASSWORD`) ou lien invalide (`INVALID_LINK`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '410':
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "410":
           description: Lien expiré (`EXPIRED_LINK`) ou déjà utilisé (`USED_LINK`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '429': { $ref: '#/components/responses/RateLimited' }
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /api/me:
     get:
@@ -316,12 +379,12 @@ paths:
       tags: [Compte]
       summary: Lire son compte
       responses:
-        '200':
+        "200":
           description: Compte
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Account' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
+              schema: { $ref: "#/components/schemas/Account" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
     patch:
       operationId: updateMe
       tags: [Compte]
@@ -334,15 +397,15 @@ paths:
               type: object
               required: [avatar]
               properties:
-                avatar: { $ref: '#/components/schemas/Avatar' }
+                avatar: { $ref: "#/components/schemas/Avatar" }
       responses:
-        '200':
+        "200":
           description: Compte mis à jour
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Account' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
+              schema: { $ref: "#/components/schemas/Account" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
     delete:
       operationId: deleteMe
       tags: [Compte]
@@ -358,11 +421,15 @@ paths:
               properties:
                 password: { type: string, format: password }
       responses:
-        '204': { description: Compte supprimé }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401':
+        "204": { description: Compte supprimé }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401":
           description: Non connecté, ou mot de passe incorrect (`INVALID_CREDENTIALS`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
 
   /api/me/password:
     put:
@@ -382,17 +449,25 @@ paths:
                 password: { type: string, format: password }
                 confirmation: { type: string, format: password }
       responses:
-        '200':
+        "200":
           description: Mot de passe changé, nouvelle session
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Session' }
-        '400':
-          description: Entrée invalide ou mot de passe trop faible (`WEAK_PASSWORD`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '401':
+              schema: { $ref: "#/components/schemas/Session" }
+        "400":
+          description: Entrée invalide, mot de passe trop faible (`WEAK_PASSWORD`) ou identique à l'ancien (`SAME_PASSWORD`)
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "401":
           description: Non connecté, ou mot de passe actuel incorrect (`INVALID_CREDENTIALS`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
 
   /api/me/export:
     get:
@@ -400,12 +475,12 @@ paths:
       tags: [Compte]
       summary: Télécharger toutes ses données (RGPD, droit d'accès et portabilité)
       responses:
-        '200':
+        "200":
           description: Données du compte, du carnet et de l'historique, en JSON
           content:
             application/json:
               schema: { type: object }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
 
   /api/establishments:
     get:
@@ -417,24 +492,29 @@ paths:
         acceptent des paramètres répétés (`?sector=FOOD&sector=HEALTH`) ou séparés par des virgules.
         Le texte est cherché sans accent ni casse, en partie de mot ou avec une faute de frappe.
       parameters:
-        - { $ref: '#/components/parameters/Text' }
-        - { $ref: '#/components/parameters/Job' }
-        - { $ref: '#/components/parameters/Sector' }
-        - { $ref: '#/components/parameters/CompanyType' }
-        - { $ref: '#/components/parameters/Size' }
-        - { $ref: '#/components/parameters/Transit' }
-        - { $ref: '#/components/parameters/SearchArea' }
+        - { $ref: "#/components/parameters/Text" }
+        - { $ref: "#/components/parameters/Job" }
+        - { $ref: "#/components/parameters/Sector" }
+        - { $ref: "#/components/parameters/CompanyType" }
+        - { $ref: "#/components/parameters/Size" }
+        - { $ref: "#/components/parameters/Transit" }
+        - { $ref: "#/components/parameters/SearchArea" }
         - name: siret
           in: query
           description: Établissements d'un regroupement de points (200 au plus)
           schema:
             type: array
             maxItems: 200
-            items: { type: string, pattern: '^[0-9]{14}$' }
+            items: { type: string, pattern: "^[0-9]{14}$" }
         - name: sort
           in: query
           description: DISTANCE demande l'en-tête Search-Area
-          schema: { type: string, enum: [RELEVANCE, DISTANCE, NAME], default: RELEVANCE }
+          schema:
+            {
+              type: string,
+              enum: [RELEVANCE, DISTANCE, NAME],
+              default: RELEVANCE,
+            }
         - name: page
           in: query
           schema: { type: integer, minimum: 0, maximum: 1000, default: 0 }
@@ -442,14 +522,14 @@ paths:
           in: query
           schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
       responses:
-        '200':
+        "200":
           description: Page de résultats
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/EstablishmentPage' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+              schema: { $ref: "#/components/schemas/EstablishmentPage" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/establishments/points:
     get:
@@ -458,15 +538,15 @@ paths:
       summary: Placer sur la carte les établissements d'une recherche
       description: Mêmes filtres que la liste ; seuls les établissements localisés sont renvoyés.
       parameters:
-        - { $ref: '#/components/parameters/Text' }
-        - { $ref: '#/components/parameters/Job' }
-        - { $ref: '#/components/parameters/Sector' }
-        - { $ref: '#/components/parameters/CompanyType' }
-        - { $ref: '#/components/parameters/Size' }
-        - { $ref: '#/components/parameters/Transit' }
-        - { $ref: '#/components/parameters/SearchArea' }
+        - { $ref: "#/components/parameters/Text" }
+        - { $ref: "#/components/parameters/Job" }
+        - { $ref: "#/components/parameters/Sector" }
+        - { $ref: "#/components/parameters/CompanyType" }
+        - { $ref: "#/components/parameters/Size" }
+        - { $ref: "#/components/parameters/Transit" }
+        - { $ref: "#/components/parameters/SearchArea" }
       responses:
-        '200':
+        "200":
           description: Points
           content:
             application/json:
@@ -476,10 +556,10 @@ paths:
                 properties:
                   items:
                     type: array
-                    items: { $ref: '#/components/schemas/EstablishmentPoint' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+                    items: { $ref: "#/components/schemas/EstablishmentPoint" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/establishments/suggestions:
     get:
@@ -493,14 +573,14 @@ paths:
           required: true
           schema: { type: string, maxLength: 100 }
       responses:
-        '200':
+        "200":
           description: Suggestions
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/WhatSuggestions' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+              schema: { $ref: "#/components/schemas/WhatSuggestions" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/establishments/{siret}:
     get:
@@ -509,17 +589,17 @@ paths:
       summary: Consulter la fiche d'un établissement
       description: La consultation est ajoutée à l'historique du jeune. La fiche indique aussi son état dans le carnet.
       parameters:
-        - { $ref: '#/components/parameters/Siret' }
+        - { $ref: "#/components/parameters/Siret" }
       responses:
-        '200':
+        "200":
           description: Fiche
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/EstablishmentDetail' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/EstablishmentNotFound' }
+              schema: { $ref: "#/components/schemas/EstablishmentDetail" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/EstablishmentNotFound" }
 
   /api/places/suggestions:
     get:
@@ -531,9 +611,9 @@ paths:
           in: header
           required: true
           description: Texte tapé, encodé comme un composant d'URL (UTF-8). Un numéro en tête donne les adresses de ce numéro.
-          schema: { type: string, example: '6%20bis%20avenue%20foch' }
+          schema: { type: string, example: "6%20bis%20avenue%20foch" }
       responses:
-        '200':
+        "200":
           description: Suggestions
           content:
             application/json:
@@ -543,10 +623,10 @@ paths:
                 properties:
                   items:
                     type: array
-                    items: { $ref: '#/components/schemas/PlaceSuggestion' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+                    items: { $ref: "#/components/schemas/PlaceSuggestion" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/datasets:
     get:
@@ -554,13 +634,13 @@ paths:
       tags: [Carte]
       summary: Arrêts Divia et dates de publication des données ouvertes
       responses:
-        '200':
+        "200":
           description: Arrêts et dates
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Datasets' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+              schema: { $ref: "#/components/schemas/Datasets" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/establishment-images/{file}:
     get:
@@ -574,13 +654,13 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200':
+        "200":
           description: Image
           content:
             image/webp: {}
             image/png: {}
             image/jpeg: {}
-        '404': { description: Photo absente }
+        "404": { description: Photo absente }
 
   /api/logbook:
     get:
@@ -594,9 +674,9 @@ paths:
           schema: { type: boolean }
         - name: status
           in: query
-          schema: { $ref: '#/components/schemas/LogbookStatus' }
+          schema: { $ref: "#/components/schemas/LogbookStatus" }
       responses:
-        '200':
+        "200":
           description: Entrées du carnet, la plus récente d'abord
           content:
             application/json:
@@ -606,10 +686,10 @@ paths:
                 properties:
                   items:
                     type: array
-                    items: { $ref: '#/components/schemas/LogbookItem' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+                    items: { $ref: "#/components/schemas/LogbookItem" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/logbook/{siret}:
     get:
@@ -617,12 +697,12 @@ paths:
       tags: [Carnet]
       summary: État d'un établissement dans le carnet
       parameters:
-        - { $ref: '#/components/parameters/Siret' }
+        - { $ref: "#/components/parameters/Siret" }
       responses:
-        '200': { $ref: '#/components/responses/LogbookEntry' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '404': { $ref: '#/components/responses/EstablishmentNotFound' }
+        "200": { $ref: "#/components/responses/LogbookEntry" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/EstablishmentNotFound" }
 
   /api/logbook/{siret}/favorite:
     put:
@@ -630,21 +710,21 @@ paths:
       tags: [Carnet]
       summary: Ajouter l'entreprise en favori
       parameters:
-        - { $ref: '#/components/parameters/Siret' }
+        - { $ref: "#/components/parameters/Siret" }
       responses:
-        '200': { $ref: '#/components/responses/LogbookEntry' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '404': { $ref: '#/components/responses/EstablishmentNotFound' }
+        "200": { $ref: "#/components/responses/LogbookEntry" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/EstablishmentNotFound" }
     delete:
       operationId: removeFavorite
       tags: [Carnet]
       summary: Retirer l'entreprise des favoris
       parameters:
-        - { $ref: '#/components/parameters/Siret' }
+        - { $ref: "#/components/parameters/Siret" }
       responses:
-        '200': { $ref: '#/components/responses/LogbookEntry' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '404': { $ref: '#/components/responses/EstablishmentNotFound' }
+        "200": { $ref: "#/components/responses/LogbookEntry" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/EstablishmentNotFound" }
 
   /api/logbook/{siret}/status:
     put:
@@ -652,7 +732,7 @@ paths:
       tags: [Carnet]
       summary: « Je veux contacter cette entreprise » ou « J'ai postulé »
       parameters:
-        - { $ref: '#/components/parameters/Siret' }
+        - { $ref: "#/components/parameters/Siret" }
       requestBody:
         required: true
         content:
@@ -661,22 +741,22 @@ paths:
               type: object
               required: [status]
               properties:
-                status: { $ref: '#/components/schemas/LogbookStatus' }
+                status: { $ref: "#/components/schemas/LogbookStatus" }
       responses:
-        '200': { $ref: '#/components/responses/LogbookEntry' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '404': { $ref: '#/components/responses/EstablishmentNotFound' }
+        "200": { $ref: "#/components/responses/LogbookEntry" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/EstablishmentNotFound" }
     delete:
       operationId: clearLogbookStatus
       tags: [Carnet]
       summary: Effacer la démarche
       parameters:
-        - { $ref: '#/components/parameters/Siret' }
+        - { $ref: "#/components/parameters/Siret" }
       responses:
-        '200': { $ref: '#/components/responses/LogbookEntry' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '404': { $ref: '#/components/responses/EstablishmentNotFound' }
+        "200": { $ref: "#/components/responses/LogbookEntry" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/EstablishmentNotFound" }
 
   /api/history:
     get:
@@ -691,7 +771,7 @@ paths:
           in: query
           schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
       responses:
-        '200':
+        "200":
           description: Page d'historique
           content:
             application/json:
@@ -705,21 +785,22 @@ paths:
                       type: object
                       required: [establishment, lastViewedAt, views]
                       properties:
-                        establishment: { $ref: '#/components/schemas/EstablishmentSummary' }
+                        establishment:
+                          { $ref: "#/components/schemas/EstablishmentSummary" }
                         lastViewedAt: { type: string, format: date-time }
                         views: { type: integer }
                   page: { type: integer }
                   pageSize: { type: integer }
                   total: { type: integer }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
     delete:
       operationId: clearHistory
       tags: [Historique]
       summary: Effacer tout l'historique
       responses:
-        '204': { description: Historique effacé }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
+        "204": { description: Historique effacé }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
 
   /api/history/{siret}:
     delete:
@@ -727,11 +808,11 @@ paths:
       tags: [Historique]
       summary: Retirer une entreprise de l'historique
       parameters:
-        - { $ref: '#/components/parameters/Siret' }
+        - { $ref: "#/components/parameters/Siret" }
       responses:
-        '204': { description: Retirée }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
+        "204": { description: Retirée }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
 
 components:
   securitySchemes:
@@ -745,7 +826,7 @@ components:
       name: siret
       in: path
       required: true
-      schema: { type: string, pattern: '^[0-9]{14}$' }
+      schema: { type: string, pattern: "^[0-9]{14}$" }
     Text:
       name: q
       in: query
@@ -761,13 +842,17 @@ components:
       in: query
       schema:
         type: array
-        items: { $ref: '#/components/schemas/Sector' }
+        items: { $ref: "#/components/schemas/Sector" }
     CompanyType:
       name: companyType
       in: query
       schema:
         type: array
-        items: { type: string, enum: [COMPANY, TEMP_AGENCY, RECRUITMENT, TRAINING, IT_SERVICES] }
+        items:
+          {
+            type: string,
+            enum: [COMPANY, TEMP_AGENCY, RECRUITMENT, TRAINING, IT_SERVICES],
+          }
     Size:
       name: size
       in: query
@@ -790,25 +875,35 @@ components:
   responses:
     InvalidInput:
       description: Entrée invalide (`INVALID_INPUT`, détail par champ dans `details`)
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      content:
+        { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Unauthenticated:
       description: Jeton absent ou invalide (`UNAUTHENTICATED`) ou expiré (`TOKEN_EXPIRED`)
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      content:
+        { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Forbidden:
       description: Réservé aux jeunes (`FORBIDDEN`)
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      content:
+        { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     EstablishmentNotFound:
       description: Établissement absent de la carte (`ESTABLISHMENT_NOT_FOUND`)
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      content:
+        { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     RateLimited:
       description: Trop de tentatives (`RATE_LIMITED`) ; l'en-tête RateLimit indique l'attente
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      content:
+        { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Unavailable:
       description: Email non envoyé ou base indisponible (`UNAVAILABLE`)
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      content:
+        { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     LogbookEntry:
       description: État dans le carnet
-      content: { application/json: { schema: { $ref: '#/components/schemas/LogbookEntry' } } }
+      content:
+        {
+          application/json:
+            { schema: { $ref: "#/components/schemas/LogbookEntry" } },
+        }
 
   schemas:
     Error:
@@ -821,6 +916,7 @@ components:
           enum:
             - INVALID_INPUT
             - WEAK_PASSWORD
+            - SAME_PASSWORD
             - INVALID_USERNAME
             - USERNAME_UNAVAILABLE
             - ACCOUNT_ALREADY_EXISTS
@@ -843,7 +939,10 @@ components:
             - UNAVAILABLE
             - INTERNAL_ERROR
         message: { type: string }
-        details: { description: 'Précisions (champs en erreur, critères manquants, essais restants)' }
+        details:
+          {
+            description: "Précisions (champs en erreur, critères manquants, essais restants)",
+          }
 
     Avatar:
       type: string
@@ -881,7 +980,7 @@ components:
           type: string
           description: 2 à 32 lettres sans accent, chiffres, _ ou ., sans deux points de suite ; enregistré en minuscules
           example: jeune_dijon
-        avatar: { $ref: '#/components/schemas/Avatar' }
+        avatar: { $ref: "#/components/schemas/Avatar" }
         password:
           type: string
           format: password
@@ -906,10 +1005,15 @@ components:
       type: object
       required: [accountId, email, username, avatar, role, createdAt]
       properties:
-        accountId: { type: string, format: uuid, description: 'Identifiant public et stable du compte' }
+        accountId:
+          {
+            type: string,
+            format: uuid,
+            description: "Identifiant public et stable du compte",
+          }
         email: { type: string, format: email }
         username: { type: string }
-        avatar: { $ref: '#/components/schemas/Avatar' }
+        avatar: { $ref: "#/components/schemas/Avatar" }
         role: { type: string, enum: [JEUNE, ADMIN] }
         createdAt: { type: string, format: date-time }
 
@@ -918,28 +1022,66 @@ components:
       required: [tokenType, accessToken, expiresIn, refreshToken, account]
       properties:
         tokenType: { type: string, enum: [Bearer] }
-        accessToken: { type: string, description: 'JWT à envoyer dans Authorization' }
-        expiresIn: { type: integer, description: 'Durée de validité du JWT, en secondes', example: 900 }
-        refreshToken: { type: string, description: 'À garder dans un stockage chiffré (EncryptedSharedPreferences / DataStore chiffré)' }
-        account: { $ref: '#/components/schemas/Account' }
+        accessToken:
+          { type: string, description: "JWT à envoyer dans Authorization" }
+        expiresIn:
+          {
+            type: integer,
+            description: "Durée de validité du JWT, en secondes",
+            example: 900,
+          }
+        refreshToken:
+          {
+            type: string,
+            description: "À garder dans un stockage chiffré (EncryptedSharedPreferences / DataStore chiffré)",
+          }
+        account: { $ref: "#/components/schemas/Account" }
 
     EstablishmentSummary:
       type: object
-      required: [siret, name, sector, commune, longitude, latitude, description, imageUrl, jobs, distanceMeters]
+      required:
+        [
+          siret,
+          name,
+          sector,
+          commune,
+          longitude,
+          latitude,
+          description,
+          imageUrl,
+          jobs,
+          distanceMeters,
+        ]
       properties:
-        siret: { type: string, example: '12345678900012' }
-        name: { type: string, description: 'Enseigne, sinon raison sociale, mise en forme' }
-        sector: { $ref: '#/components/schemas/Sector' }
+        siret: { type: string, example: "12345678900012" }
+        name:
+          {
+            type: string,
+            description: "Enseigne, sinon raison sociale, mise en forme",
+          }
+        sector: { $ref: "#/components/schemas/Sector" }
         commune: { type: string }
-        longitude: { type: [number, 'null'], description: 'WGS 84 ; null si non localisé' }
-        latitude: { type: [number, 'null'] }
-        description: { type: [string, 'null'] }
-        imageUrl: { type: [string, 'null'], description: 'Photo ; null : montrer le visuel du secteur' }
+        longitude:
+          {
+            type: [number, "null"],
+            description: "WGS 84 ; null si non localisé",
+          }
+        latitude: { type: [number, "null"] }
+        description: { type: [string, "null"] }
+        imageUrl:
+          {
+            type: [string, "null"],
+            description: "Photo ; null : montrer le visuel du secteur",
+          }
         jobs:
           type: array
           description: Premiers métiers qui s'exercent dans son activité
           items: { type: string }
-        distanceMeters: { type: [integer, 'null'], description: 'Distance au lieu cherché (avec Search-Area)' }
+        distanceMeters:
+          {
+            type: [integer, "null"],
+            description: "Distance au lieu cherché (avec Search-Area)",
+          }
 
     EstablishmentPage:
       type: object
@@ -947,7 +1089,7 @@ components:
       properties:
         items:
           type: array
-          items: { $ref: '#/components/schemas/EstablishmentSummary' }
+          items: { $ref: "#/components/schemas/EstablishmentSummary" }
         page: { type: integer }
         pageSize: { type: integer }
         total: { type: integer }
@@ -959,43 +1101,77 @@ components:
         siret: { type: string }
         longitude: { type: number }
         latitude: { type: number }
-        sector: { $ref: '#/components/schemas/Sector' }
+        sector: { $ref: "#/components/schemas/Sector" }
 
     EstablishmentDetail:
       type: object
-      required: [siret, name, companyName, sector, activity, address, commune, longitude, latitude, description,
-        imageUrl, jobsUrl, jobs, headcountRange, companyCategory, companyCreationYear, ess, nearestStop, logbook]
+      required:
+        [
+          siret,
+          name,
+          companyName,
+          sector,
+          activity,
+          address,
+          commune,
+          longitude,
+          latitude,
+          description,
+          imageUrl,
+          jobsUrl,
+          jobs,
+          headcountRange,
+          companyCategory,
+          companyCreationYear,
+          ess,
+          nearestStop,
+          logbook,
+        ]
       properties:
         siret: { type: string }
         name: { type: string }
-        companyName: { type: string, description: 'Raison sociale, mise en forme' }
-        sector: { $ref: '#/components/schemas/Sector' }
-        activity: { type: string, description: "Libellé de l'activité principale (NAF)" }
+        companyName:
+          { type: string, description: "Raison sociale, mise en forme" }
+        sector: { $ref: "#/components/schemas/Sector" }
+        activity:
+          {
+            type: string,
+            description: "Libellé de l'activité principale (NAF)",
+          }
         address: { type: string }
         commune: { type: string }
-        longitude: { type: [number, 'null'] }
-        latitude: { type: [number, 'null'] }
-        description: { type: [string, 'null'] }
-        imageUrl: { type: [string, 'null'] }
-        jobsUrl: { type: [string, 'null'], description: "Page de recrutement de l'entreprise" }
+        longitude: { type: [number, "null"] }
+        latitude: { type: [number, "null"] }
+        description: { type: [string, "null"] }
+        imageUrl: { type: [string, "null"] }
+        jobsUrl:
+          {
+            type: [string, "null"],
+            description: "Page de recrutement de l'entreprise",
+          }
         jobs:
           type: array
           description: Métiers qui s'exercent dans son activité (12 au plus)
           items: { type: string }
-        headcountRange: { type: [string, 'null'], description: "Tranche d'effectif INSEE", example: '11' }
-        companyCategory: { type: [string, 'null'], enum: [PME, ETI, GE, null] }
-        companyCreationYear: { type: [integer, 'null'] }
-        ess: { type: boolean, description: 'Économie sociale et solidaire' }
+        headcountRange:
+          {
+            type: [string, "null"],
+            description: "Tranche d'effectif INSEE",
+            example: "11",
+          }
+        companyCategory: { type: [string, "null"], enum: [PME, ETI, GE, null] }
+        companyCreationYear: { type: [integer, "null"] }
+        ess: { type: boolean, description: "Économie sociale et solidaire" }
         nearestStop:
           oneOf:
-            - type: 'null'
+            - type: "null"
             - type: object
               required: [name, mode, distanceMeters]
               properties:
                 name: { type: string }
                 mode: { type: string, enum: [TRAM, BUS] }
                 distanceMeters: { type: integer }
-        logbook: { $ref: '#/components/schemas/LogbookEntry' }
+        logbook: { $ref: "#/components/schemas/LogbookEntry" }
 
     WhatSuggestions:
       type: object
@@ -1008,7 +1184,7 @@ components:
             type: object
             required: [sector, jobs]
             properties:
-              sector: { $ref: '#/components/schemas/Sector' }
+              sector: { $ref: "#/components/schemas/Sector" }
               jobs:
                 type: array
                 items: { type: string }
@@ -1020,7 +1196,7 @@ components:
             properties:
               siret: { type: string }
               name: { type: string }
-              sector: { $ref: '#/components/schemas/Sector' }
+              sector: { $ref: "#/components/schemas/Sector" }
 
     PlaceSuggestion:
       type: object
@@ -1028,8 +1204,12 @@ components:
       properties:
         kind: { type: string, enum: [COMMUNE, STREET, STOP] }
         label: { type: string }
-        detail: { type: [string, 'null'], description: "Commune d'une adresse, premières lignes d'un arrêt" }
-        mode: { type: [string, 'null'], enum: [TRAM, BUS, null] }
+        detail:
+          {
+            type: [string, "null"],
+            description: "Commune d'une adresse, premières lignes d'un arrêt",
+          }
+        mode: { type: [string, "null"], enum: [TRAM, BUS, null] }
         longitude: { type: number }
         latitude: { type: number }
 
@@ -1047,8 +1227,8 @@ components:
               mode: { type: string, enum: [TRAM, BUS] }
               longitude: { type: number }
               latitude: { type: number }
-        transitPublishedAt: { type: [string, 'null'], format: date-time }
-        addressesPublishedAt: { type: [string, 'null'], format: date-time }
+        transitPublishedAt: { type: [string, "null"], format: date-time }
+        addressesPublishedAt: { type: [string, "null"], format: date-time }
 
     LogbookStatus:
       type: string
@@ -1057,22 +1237,23 @@ components:
 
     LogbookEntry:
       type: object
-      required: [favorite, favoritedAt, status, contactWantedAt, appliedAt, updatedAt]
+      required:
+        [favorite, favoritedAt, status, contactWantedAt, appliedAt, updatedAt]
       properties:
         favorite: { type: boolean }
-        favoritedAt: { type: [string, 'null'], format: date-time }
+        favoritedAt: { type: [string, "null"], format: date-time }
         status:
           oneOf:
-            - { $ref: '#/components/schemas/LogbookStatus' }
-            - { type: 'null' }
-        contactWantedAt: { type: [string, 'null'], format: date-time }
-        appliedAt: { type: [string, 'null'], format: date-time }
-        updatedAt: { type: [string, 'null'], format: date-time }
+            - { $ref: "#/components/schemas/LogbookStatus" }
+            - { type: "null" }
+        contactWantedAt: { type: [string, "null"], format: date-time }
+        appliedAt: { type: [string, "null"], format: date-time }
+        updatedAt: { type: [string, "null"], format: date-time }
 
     LogbookItem:
       allOf:
-        - { $ref: '#/components/schemas/LogbookEntry' }
+        - { $ref: "#/components/schemas/LogbookEntry" }
         - type: object
           required: [establishment]
           properties:
-            establishment: { $ref: '#/components/schemas/EstablishmentSummary' }
+            establishment: { $ref: "#/components/schemas/EstablishmentSummary" }
