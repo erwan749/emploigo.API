@@ -11,7 +11,7 @@ export const app = createApp();
 export const api = () => request(app);
 export { sentMails };
 
-export const PASSWORD = 'Ab1!xyzw';
+export const PASSWORD = 'Ab1!xyzwxyzw';
 
 /** Base de test vide, migrée, avec le jeu de données fictif. */
 export async function resetDatabase() {

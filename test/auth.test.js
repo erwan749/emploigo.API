@@ -152,6 +152,7 @@ describe("inscription", () => {
       .expect(400);
     assert.equal(weak.body.code, "WEAK_PASSWORD");
     assert.deepEqual(weak.body.details.missing, [
+      "length",
       "uppercase",
       "digit",
       "special",
@@ -371,8 +372,8 @@ describe("compte", () => {
       .set(bearer(youth))
       .send({
         currentPassword: "Faux1!faux",
-        password: "Change3!mdp",
-        confirmation: "Change3!mdp",
+        password: "Change3!mdp+",
+        confirmation: "Change3!mdp+",
       })
       .expect(401);
     const session = await api()
@@ -380,8 +381,8 @@ describe("compte", () => {
       .set(bearer(youth))
       .send({
         currentPassword: PASSWORD,
-        password: "Change3!mdp",
-        confirmation: "Change3!mdp",
+        password: "Change3!mdp+",
+        confirmation: "Change3!mdp+",
       })
       .expect(200);
     await api().get("/api/me").set(bearer(youth)).expect(401);

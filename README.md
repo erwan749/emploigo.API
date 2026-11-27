@@ -4,20 +4,20 @@ API REST d'EmploiGo, le serious game de la **Mission Locale de l'arrondissement 
 
 Elle reprend le modèle de données et la logique de recherche du backend Java/Spring Boot du dépôt `emploi-go-app`, et suit la note de cadrage du Projet 2 :
 
-| Exigence de la note de cadrage | Où c'est fait |
-| --- | --- |
-| Node.js, REST, documentée avec OpenAPI | Express 5 · `openapi/openapi.yaml` · interface Swagger sur `/api/docs` |
-| Mots de passe hachés | Argon2id (`src/modules/auth/passwords.js`) |
-| Jetons JWT | JWT d'accès de 15 min + jeton de rafraîchissement avec rotation (`src/modules/auth/tokens.js`) |
-| Validation de l'e-mail | Code à 6 chiffres envoyé par e-mail, compte créé seulement après validation |
-| Compte : e-mail, pseudo, avatar (3 choix) | `POST /api/auth/signup`, `GET /api/avatars` |
-| Connexion, mot de passe oublié, suppression du compte | `/api/auth/login`, `/api/auth/password/*`, `DELETE /api/me` |
-| Carte, filtres combinables par secteur et par métier | `/api/establishments`, `/api/establishments/points` |
-| Fiche entreprise : nom, adresse, secteur, métiers | `GET /api/establishments/{siret}` |
-| Favoris, « Je veux contacter », « J'ai postulé » | `/api/logbook/...` |
-| Historique des entreprises consultées | `/api/history` (noté automatiquement à chaque fiche ouverte) |
-| Géolocalisation volontaire, jamais conservée | En-tête `Search-Area`, ni stocké ni journalisé |
-| Conteneuriser l'API et la base (OPS) | `Dockerfile`, `compose.yml` |
+| Exigence de la note de cadrage                        | Où c'est fait                                                                                  |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Node.js, REST, documentée avec OpenAPI                | Express 5 · `openapi/openapi.yaml` · interface Swagger sur `/api/docs`                         |
+| Mots de passe hachés                                  | Argon2id (`src/modules/auth/passwords.js`)                                                     |
+| Jetons JWT                                            | JWT d'accès de 15 min + jeton de rafraîchissement avec rotation (`src/modules/auth/tokens.js`) |
+| Validation de l'e-mail                                | Code à 6 chiffres envoyé par e-mail, compte créé seulement après validation                    |
+| Compte : e-mail, pseudo, avatar (3 choix)             | `POST /api/auth/signup`, `GET /api/avatars`                                                    |
+| Connexion, mot de passe oublié, suppression du compte | `/api/auth/login`, `/api/auth/password/*`, `DELETE /api/me`                                    |
+| Carte, filtres combinables par secteur et par métier  | `/api/establishments`, `/api/establishments/points`                                            |
+| Fiche entreprise : nom, adresse, secteur, métiers     | `GET /api/establishments/{siret}`                                                              |
+| Favoris, « Je veux contacter », « J'ai postulé »      | `/api/logbook/...`                                                                             |
+| Historique des entreprises consultées                 | `/api/history` (noté automatiquement à chaque fiche ouverte)                                   |
+| Géolocalisation volontaire, jamais conservée          | En-tête `Search-Area`, ni stocké ni journalisé                                                 |
+| Conteneuriser l'API et la base (OPS)                  | `Dockerfile`, `compose.yml`                                                                    |
 
 ## Démarrer en local
 
@@ -87,7 +87,7 @@ Les `operationId` de l'OpenAPI permettent de générer un client Kotlin (OpenAPI
 
 ## Sécurité et RGPD
 
-- **Mots de passe** : Argon2id (paramètres minimum OWASP). Règle : 8 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial. Comparaison à temps constant, même quand le compte n'existe pas.
+- **Mots de passe** : Argon2id (paramètres minimum OWASP). Règle : 12 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial. Comparaison à temps constant, même quand le compte n'existe pas.
 - **JWT** : HS256 imposé (pas de `alg: none`), émetteur et audience vérifiés, aucune donnée personnelle dedans. Le compte est relu à chaque requête : changer de mot de passe ou supprimer le compte coupe l'accès tout de suite.
 - **Pas d'énumération des comptes** : l'inscription et le mot de passe oublié répondent pareil, que l'adresse ait un compte ou non.
 - **Codes et liens** : seule leur empreinte est stockée (HMAC / SHA-256). 5 essais par code, inscription supprimée après 15 échecs, renvoi au plus 1 fois par minute, lien de réinitialisation valable 30 min et une seule fois.
@@ -112,7 +112,7 @@ Les `operationId` de l'OpenAPI permettent de générer un client Kotlin (OpenAPI
 - **Connexion Google** : non reprise (hors périmètre du MVP).
 - **Nouveau** : avatar, carnet de démarches, historique, export et suppression du compte.
 - **Repris à l'identique** : schéma et référentiels (communes, secteurs, NAF, ROME, correspondances métiers ↔ activités), recherche tolérante aux fautes, tri par distance, suggestions « Quoi ? » et « Où ? », mise en forme des noms.
-- **Import des données** (SIRENE, BAN, GTFS Divia) : c'est le rôle du *worker*, pas de l'API. L'API lit les tables qu'il remplit ; en développement, `npm run seed:dev` les remplit avec des données fictives.
+- **Import des données** (SIRENE, BAN, GTFS Divia) : c'est le rôle du _worker_, pas de l'API. L'API lit les tables qu'il remplit ; en développement, `npm run seed:dev` les remplit avec des données fictives.
 
 ## Limites connues et suites possibles
 
