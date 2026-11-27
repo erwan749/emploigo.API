@@ -1,15 +1,27 @@
 // Règles métier de l'authentification : inscription avec validation de l'email, connexion,
 // rafraîchissement des jetons, déconnexion, mot de passe oublié.
-import { randomUUID } from 'node:crypto';
-import { config } from '../../config.js';
-import { transaction } from '../../db.js';
-import { ApiError, badRequest } from '../../errors.js';
-import { logger } from '../../logger.js';
-import { sendMail, sendMailQuietly, templates } from '../../mail/mailer.js';
-import * as repo from './auth.repository.js';
-import { hashPassword, needsRehash, verifyPassword } from './passwords.js';
-import { normalizeCode, normalizeEmail, normalizeUsername, passwordMissing } from './rules.js';
-import { codeHash, randomCode, randomToken, sameHash, sha256, signAccessToken } from './tokens.js';
+import { randomUUID } from "node:crypto";
+import { config } from "../../config.js";
+import { transaction } from "../../db.js";
+import { ApiError, badRequest } from "../../errors.js";
+import { logger } from "../../logger.js";
+import { sendMail, sendMailQuietly, templates } from "../../mail/mailer.js";
+import * as repo from "./auth.repository.js";
+import { hashPassword, needsRehash, verifyPassword } from "./passwords.js";
+import {
+  normalizeCode,
+  normalizeEmail,
+  normalizeUsername,
+  passwordMissing,
+} from "./rules.js";
+import {
+  codeHash,
+  randomCode,
+  randomToken,
+  sameHash,
+  sha256,
+  signAccessToken,
+} from "./tokens.js";
 
 const MAX_ATTEMPTS_PER_CODE = 5;
 const MAX_TOTAL_FAILURES = 15;
@@ -17,30 +29,41 @@ const MAX_TOTAL_FAILURES = 15;
 // --- Vérifications communes ------------------------------------------------------------------
 
 function checkNewPassword(password, confirmation) {
-  if (password !== confirmation) throw badRequest('La confirmation ne correspond pas au mot de passe');
+  if (password !== confirmation)
+    throw badRequest("La confirmation ne correspond pas au mot de passe");
   const missing = passwordMissing(password);
   if (missing.length > 0) {
-    throw new ApiError(400, 'WEAK_PASSWORD', 'Mot de passe trop faible : 8 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial', {
-      details: { missing },
-    });
+    throw new ApiError(
+      400,
+      "WEAK_PASSWORD",
+      "Mot de passe trop faible : 8 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial",
+      {
+        details: { missing },
+      },
+    );
   }
 }
 
 function checkUsername(value) {
   const username = normalizeUsername(value);
   if (!username) {
-    throw new ApiError(422, 'INVALID_USERNAME', 'Pseudo : 2 à 32 lettres sans accent, chiffres, _ ou ., sans deux points de suite');
+    throw new ApiError(
+      422,
+      "INVALID_USERNAME",
+      "Pseudo : 2 à 32 lettres sans accent, chiffres, _ ou ., sans deux points de suite",
+    );
   }
   return username;
 }
 
 function checkEmail(value) {
   const email = normalizeEmail(value);
-  if (!email) throw badRequest('Adresse email invalide');
+  if (!email) throw badRequest("Adresse email invalide");
   return email;
 }
 
-const usernameUnavailable = () => new ApiError(409, 'USERNAME_UNAVAILABLE', 'Ce pseudo est déjà pris');
+const usernameUnavailable = () =>
+  new ApiError(409, "USERNAME_UNAVAILABLE", "Ce pseudo est déjà pris");
 
 /** Le compte tel que le client le voit : jamais l'identifiant interne ni le hachage. */
 export function publicAccount(account) {
@@ -65,7 +88,7 @@ async function openSession(client, account, familyId = randomUUID()) {
     ttlDays: config.refreshTtlDays,
   });
   return {
-    tokenType: 'Bearer',
+    tokenType: "Bearer",
     accessToken: signAccessToken(account),
     expiresIn: config.jwt.accessTtlSeconds,
     refreshToken,
@@ -80,7 +103,13 @@ async function openSession(client, account, familyId = randomUUID()) {
  * révèle pas quelles adresses sont inscrites. Le titulaire d'un compte existant reçoit un email
  * qui l'en informe, et l'inscription créée ne peut jamais aboutir (son code n'est envoyé à personne).
  */
-export async function signup({ email: rawEmail, username: rawUsername, avatar, password, confirmation }) {
+export async function signup({
+  email: rawEmail,
+  username: rawUsername,
+  avatar,
+  password,
+  confirmation,
+}) {
   const email = checkEmail(rawEmail);
   const username = checkUsername(rawUsername);
   checkNewPassword(password, confirmation);
@@ -101,8 +130,17 @@ export async function signup({ email: rawEmail, username: rawUsername, avatar, p
       codeHash: codeHash(id, existing ? randomToken() : code),
     }),
   );
-  await deliver(id, email, existing ? templates.accountAlreadyExists() : templates.registrationCode(code));
-  return { registrationId: registration.id, codeExpiresAt: registration.code_expires_at };
+  await deliver(
+    id,
+    email,
+    existing
+      ? templates.accountAlreadyExists()
+      : templates.registrationCode(code),
+  );
+  return {
+    registrationId: registration.id,
+    codeExpiresAt: registration.code_expires_at,
+  };
 }
 
 /** L'email part avant de répondre : s'il ne part pas, l'inscription est retirée et l'erreur est 503. */
@@ -111,13 +149,23 @@ async function deliver(registrationId, email, template) {
     await sendMail({ to: email, ...template });
   } catch (error) {
     logger.error({ err: error }, "Email d'inscription non envoyé");
-    await transaction((client) => repo.deleteRegistration(client, registrationId));
-    throw new ApiError(503, 'UNAVAILABLE', "L'email n'a pas pu être envoyé, réessaie plus tard");
+    await transaction((client) =>
+      repo.deleteRegistration(client, registrationId),
+    );
+    throw new ApiError(
+      503,
+      "UNAVAILABLE",
+      "L'email n'a pas pu être envoyé, réessaie plus tard",
+    );
   }
 }
 
 const noPendingRegistration = () =>
-  new ApiError(410, 'NO_PENDING_REGISTRATION', 'Aucune inscription en cours : recommence ton inscription');
+  new ApiError(
+    410,
+    "NO_PENDING_REGISTRATION",
+    "Aucune inscription en cours : recommence ton inscription",
+  );
 
 export async function resendCode({ registrationId }) {
   const code = randomCode();
@@ -125,20 +173,39 @@ export async function resendCode({ registrationId }) {
     const registration = await repo.lockRegistration(client, registrationId);
     if (!registration || registration.expired) throw noPendingRegistration();
     if (registration.resend_wait > 0) {
-      throw new ApiError(429, 'MAIL_RECENTLY_SENT', 'Un code vient d’être envoyé, patiente un peu', {
-        retryAfter: registration.resend_wait,
-      });
+      throw new ApiError(
+        429,
+        "MAIL_RECENTLY_SENT",
+        "Un code vient d’être envoyé, patiente un peu",
+        {
+          retryAfter: registration.resend_wait,
+        },
+      );
     }
     const existing = await repo.findAccountByEmail(registration.email, client);
-    const updated = await repo.replaceCode(client, registration.id, codeHash(registration.id, existing ? randomToken() : code));
-    return { email: registration.email, existing, codeExpiresAt: updated.code_expires_at };
+    const updated = await repo.replaceCode(
+      client,
+      registration.id,
+      codeHash(registration.id, existing ? randomToken() : code),
+    );
+    return {
+      email: registration.email,
+      existing,
+      codeExpiresAt: updated.code_expires_at,
+    };
   });
   await sendMail({
     to: result.email,
-    ...(result.existing ? templates.accountAlreadyExists() : templates.registrationCode(code)),
+    ...(result.existing
+      ? templates.accountAlreadyExists()
+      : templates.registrationCode(code)),
   }).catch((error) => {
-    logger.error({ err: error }, 'Code non renvoyé');
-    throw new ApiError(503, 'UNAVAILABLE', "L'email n'a pas pu être envoyé, réessaie plus tard");
+    logger.error({ err: error }, "Code non renvoyé");
+    throw new ApiError(
+      503,
+      "UNAVAILABLE",
+      "L'email n'a pas pu être envoyé, réessaie plus tard",
+    );
   });
   return { registrationId, codeExpiresAt: result.codeExpiresAt };
 }
@@ -147,33 +214,69 @@ export async function resendCode({ registrationId }) {
  * Validation de l'email par le code : crée le compte et ouvre la session. Un pseudo pris entre-temps
  * donne 409 ; le client peut alors renvoyer le même code avec un autre pseudo.
  */
-export async function confirmSignup({ registrationId, code: rawCode, username: newUsername }) {
+export async function confirmSignup({
+  registrationId,
+  code: rawCode,
+  username: newUsername,
+}) {
   const outcome = await transaction(async (client) => {
     const registration = await repo.lockRegistration(client, registrationId);
-    if (!registration || registration.expired) return { error: noPendingRegistration() };
+    if (!registration || registration.expired)
+      return { error: noPendingRegistration() };
     if (registration.failed_attempts >= MAX_ATTEMPTS_PER_CODE) {
-      return { error: new ApiError(410, 'CODE_ATTEMPTS_EXCEEDED', 'Trop d’essais : demande un nouveau code') };
+      return {
+        error: new ApiError(
+          410,
+          "CODE_ATTEMPTS_EXCEEDED",
+          "Trop d’essais : demande un nouveau code",
+        ),
+      };
     }
     if (registration.code_expired) {
-      return { error: new ApiError(410, 'CODE_EXPIRED', 'Code expiré : demande un nouveau code') };
+      return {
+        error: new ApiError(
+          410,
+          "CODE_EXPIRED",
+          "Code expiré : demande un nouveau code",
+        ),
+      };
     }
     const code = normalizeCode(rawCode);
-    if (!code || !sameHash(codeHash(registration.id, code), registration.code_hash)) {
+    if (
+      !code ||
+      !sameHash(codeHash(registration.id, code), registration.code_hash)
+    ) {
       // L'échec est enregistré (commit) AVANT de répondre : sinon les essais seraient illimités.
       const failures = await repo.recordCodeFailure(client, registration.id);
-      if (failures.total_failures >= MAX_TOTAL_FAILURES) await repo.deleteRegistration(client, registration.id);
+      if (failures.total_failures >= MAX_TOTAL_FAILURES)
+        await repo.deleteRegistration(client, registration.id);
       return {
-        error: new ApiError(400, 'INVALID_CODE', 'Code incorrect', {
-          details: { remainingAttempts: Math.max(0, MAX_ATTEMPTS_PER_CODE - failures.failed_attempts) },
+        error: new ApiError(400, "INVALID_CODE", "Code incorrect", {
+          details: {
+            remainingAttempts: Math.max(
+              0,
+              MAX_ATTEMPTS_PER_CODE - failures.failed_attempts,
+            ),
+          },
         }),
       };
     }
     if (await repo.findAccountByEmail(registration.email, client)) {
       await repo.deleteRegistration(client, registration.id);
-      return { error: new ApiError(409, 'ACCOUNT_ALREADY_EXISTS', 'Un compte existe déjà pour cette adresse') };
+      return {
+        error: new ApiError(
+          409,
+          "ACCOUNT_ALREADY_EXISTS",
+          "Un compte existe déjà pour cette adresse",
+        ),
+      };
     }
-    const username = newUsername === undefined ? registration.username : checkUsername(newUsername);
-    if (await repo.usernameTaken(username, client)) return { error: usernameUnavailable() };
+    const username =
+      newUsername === undefined
+        ? registration.username
+        : checkUsername(newUsername);
+    if (await repo.usernameTaken(username, client))
+      return { error: usernameUnavailable() };
 
     const account = await repo.insertAccount(client, {
       email: registration.email,
@@ -190,12 +293,17 @@ export async function confirmSignup({ registrationId, code: rawCode, username: n
 
 // --- Connexion, jetons, déconnexion --------------------------------------------------------------
 
-const invalidCredentials = () => new ApiError(401, 'INVALID_CREDENTIALS', 'Identifiant ou mot de passe incorrect');
+const invalidCredentials = () =>
+  new ApiError(
+    401,
+    "INVALID_CREDENTIALS",
+    "Identifiant ou mot de passe incorrect",
+  );
 
 /** Connexion par email ou pseudo. Le message ne dit jamais lequel des deux est faux. */
 export async function login({ identifier, password }) {
   let account = null;
-  if (identifier.includes('@')) {
+  if (identifier.includes("@")) {
     const email = normalizeEmail(identifier);
     if (email) account = await repo.findAccountByEmail(email);
   } else {
@@ -205,11 +313,19 @@ export async function login({ identifier, password }) {
   const valid = await verifyPassword(account?.password_hash, password);
   if (!account || !valid) throw invalidCredentials();
 
-  await repo.touchLogin(account.id, needsRehash(account.password_hash) ? await hashPassword(password) : null);
+  await repo.touchLogin(
+    account.id,
+    needsRehash(account.password_hash) ? await hashPassword(password) : null,
+  );
   return transaction((client) => openSession(client, account));
 }
 
-const refreshRefused = () => new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Session expirée : reconnecte-toi');
+const refreshRefused = () =>
+  new ApiError(
+    401,
+    "INVALID_REFRESH_TOKEN",
+    "Session expirée : reconnecte-toi",
+  );
 
 /**
  * Échange un jeton de rafraîchissement contre une nouvelle paire (rotation). Un jeton déjà
@@ -221,11 +337,18 @@ export async function refresh({ refreshToken }) {
     if (!token || token.revoked_at) return { error: refreshRefused() };
     if (token.replaced_at) {
       await repo.revokeFamily(client, token.family_id);
-      logger.warn({ family: token.family_id }, 'Jeton de rafraîchissement réutilisé : famille révoquée');
+      logger.warn(
+        { family: token.family_id },
+        "Jeton de rafraîchissement réutilisé : famille révoquée",
+      );
       return { error: refreshRefused() };
     }
     const account = await repo.findAccountById(token.account_id, client);
-    if (token.expired || !account || account.credential_version !== token.credential_version) {
+    if (
+      token.expired ||
+      !account ||
+      account.credential_version !== token.credential_version
+    ) {
       return { error: refreshRefused() };
     }
     await repo.markReplaced(client, token.id);
@@ -251,9 +374,16 @@ export async function requestPasswordReset({ email: rawEmail }) {
   const account = await repo.findAccountByEmail(email);
   if (!account || (await repo.recentResetExists(account.id))) return;
   const token = randomToken();
-  await transaction((client) => repo.replaceReset(client, account.id, sha256(token)));
-  const separator = config.resetPasswordUrl.includes('?') ? '&' : '?';
-  await sendMailQuietly(account.email, templates.passwordReset(`${config.resetPasswordUrl}${separator}token=${token}`));
+  await transaction((client) =>
+    repo.replaceReset(client, account.id, sha256(token)),
+  );
+  const separator = config.resetPasswordUrl.includes("?") ? "&" : "?";
+  await sendMailQuietly(
+    account.email,
+    templates.passwordReset(
+      `${config.resetPasswordUrl}${separator}token=${token}`,
+    ),
+  );
 }
 
 export async function resetPassword({ token, password, confirmation }) {
@@ -261,9 +391,15 @@ export async function resetPassword({ token, password, confirmation }) {
   const passwordHash = await hashPassword(password);
   const account = await transaction(async (client) => {
     const reset = await repo.lockReset(client, sha256(token));
-    if (!reset) throw new ApiError(400, 'INVALID_LINK', 'Lien invalide');
-    if (reset.used_at) throw new ApiError(410, 'USED_LINK', 'Lien déjà utilisé');
-    if (reset.expired) throw new ApiError(410, 'EXPIRED_LINK', 'Lien expiré : refais une demande');
+    if (!reset) throw new ApiError(400, "INVALID_LINK", "Lien invalide");
+    if (reset.used_at)
+      throw new ApiError(410, "USED_LINK", "Lien déjà utilisé");
+    if (reset.expired)
+      throw new ApiError(
+        410,
+        "EXPIRED_LINK",
+        "Lien expiré : refais une demande",
+      );
     await repo.markResetUsed(client, reset.id);
     return repo.changePassword(client, reset.account_id, passwordHash);
   });
@@ -272,12 +408,26 @@ export async function resetPassword({ token, password, confirmation }) {
 }
 
 /** Changement du mot de passe connecté : les autres appareils sont déconnectés, celui-ci reçoit une nouvelle session. */
-export async function changeOwnPassword(accountId, { currentPassword, password, confirmation }) {
+export async function changeOwnPassword(
+  accountId,
+  { currentPassword, password, confirmation },
+) {
   const account = await repo.findAccountById(accountId);
   if (!(await verifyPassword(account?.password_hash, currentPassword))) {
-    throw new ApiError(401, 'INVALID_CREDENTIALS', 'Mot de passe actuel incorrect');
+    throw new ApiError(
+      401,
+      "INVALID_CREDENTIALS",
+      "Mot de passe actuel incorrect",
+    );
   }
   checkNewPassword(password, confirmation);
+  if (password === currentPassword) {
+    throw new ApiError(
+      400,
+      "SAME_PASSWORD",
+      "Le nouveau mot de passe doit être différent de l’ancien",
+    );
+  }
   const passwordHash = await hashPassword(password);
   const session = await transaction(async (client) => {
     const updated = await repo.changePassword(client, accountId, passwordHash);
