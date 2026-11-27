@@ -36,7 +36,7 @@ function checkNewPassword(password, confirmation) {
     throw new ApiError(
       400,
       "WEAK_PASSWORD",
-      "Mot de passe trop faible : 8 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial",
+      "Mot de passe trop faible : 12 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial",
       {
         details: { missing },
       },

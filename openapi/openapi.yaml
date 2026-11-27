@@ -984,7 +984,7 @@ components:
         password:
           type: string
           format: password
-          description: 8 à 128 caractères, avec au moins une majuscule, une minuscule, un chiffre et un caractère spécial
+          description: 12 à 128 caractères, avec au moins une majuscule, une minuscule, un chiffre et un caractère spécial
         confirmation: { type: string, format: password }
         acceptedTerms: { type: boolean, const: true }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { query } from '../src/db.js';
-import { api, bearer, closeDatabase, createYouth, resetDatabase } from './helpers.js';
+import { PASSWORD, api, bearer, closeDatabase, createYouth, resetDatabase } from './helpers.js';
 
 let youth;
 const DARCY = '5.0340,47.3228,1';
@@ -24,7 +24,7 @@ describe('accès à la carte', () => {
     const admin = await createYouth('conseillere');
     await query("UPDATE accounts SET role = 'ADMIN' WHERE username = 'conseillere'");
     // Le rôle est dans le JWT : une nouvelle connexion le reflète.
-    const login = await api().post('/api/auth/login').send({ identifier: 'conseillere', password: 'Ab1!xyzw' }).expect(200);
+    const login = await api().post('/api/auth/login').send({ identifier: 'conseillere', password: PASSWORD }).expect(200);
     assert.ok(admin);
     const res = await api().get('/api/establishments').set(bearer(login.body)).expect(403);
     assert.equal(res.body.code, 'FORBIDDEN');
