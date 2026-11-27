@@ -1,35 +1,58 @@
 // Accès à la base pour les comptes et l'authentification. Toutes les requêtes sont paramétrées.
-import { query } from '../../db.js';
+import { query } from "../../db.js";
 
 const ACCOUNT_COLUMNS = `id, public_id, email, username, avatar, password_hash, role,
   credential_version, created_at, last_login_at`;
 
 export async function findAccountByEmail(email, client) {
-  const { rows } = await query(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE email = $1`, [email], client);
+  const { rows } = await query(
+    `SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE email = $1`,
+    [email],
+    client,
+  );
   return rows[0] ?? null;
 }
 
 export async function findAccountByUsername(username, client) {
-  const { rows } = await query(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE username = $1`, [username], client);
+  const { rows } = await query(
+    `SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE username = $1`,
+    [username],
+    client,
+  );
   return rows[0] ?? null;
 }
 
 export async function findAccountByPublicId(publicId, client) {
-  const { rows } = await query(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE public_id = $1`, [publicId], client);
+  const { rows } = await query(
+    `SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE public_id = $1`,
+    [publicId],
+    client,
+  );
   return rows[0] ?? null;
 }
 
 export async function findAccountById(id, client) {
-  const { rows } = await query(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id = $1`, [id], client);
+  const { rows } = await query(
+    `SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id = $1`,
+    [id],
+    client,
+  );
   return rows[0] ?? null;
 }
 
 export async function usernameTaken(username, client) {
-  const { rowCount } = await query('SELECT 1 FROM accounts WHERE username = $1', [username], client);
+  const { rowCount } = await query(
+    "SELECT 1 FROM accounts WHERE username = $1",
+    [username],
+    client,
+  );
   return rowCount > 0;
 }
 
-export async function insertAccount(client, { email, username, avatar, passwordHash }) {
+export async function insertAccount(
+  client,
+  { email, username, avatar, passwordHash },
+) {
   const { rows } = await query(
     `INSERT INTO accounts (email, username, avatar, password_hash, terms_accepted_at, last_login_at)
      VALUES ($1, $2, $3, $4, now(), now())
@@ -42,7 +65,7 @@ export async function insertAccount(client, { email, username, avatar, passwordH
 
 export async function touchLogin(accountId, newHash) {
   await query(
-    'UPDATE accounts SET last_login_at = now(), password_hash = COALESCE($2, password_hash) WHERE id = $1',
+    "UPDATE accounts SET last_login_at = now(), password_hash = COALESCE($2, password_hash) WHERE id = $1",
     [accountId, newHash ?? null],
   );
 }
@@ -50,12 +73,57 @@ export async function touchLogin(accountId, newHash) {
 /** Nouveau mot de passe : la version augmente, tous les JWT et jetons de rafraîchissement tombent. */
 export async function changePassword(client, accountId, passwordHash) {
   const { rows } = await query(
-    `UPDATE accounts SET password_hash = $2, credential_version = credential_version + 1
-     WHERE id = $1 RETURNING ${ACCOUNT_COLUMNS}`,
+    `UPDATE accounts SET password_hash = $2, credential_version = credential_version + 1,
+      password_failed_attempts = 0, password_locked_until = NULL
+    WHERE id = $1 RETURNING ${ACCOUNT_COLUMNS}`,
     [accountId, passwordHash],
     client,
   );
-  await query('UPDATE refresh_tokens SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL', [accountId], client);
+  await query(
+    "UPDATE refresh_tokens SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL",
+    [accountId],
+    client,
+  );
+  return rows[0];
+}
+
+// --- Blocage du changement de mot de passe -------------------------------------------------------
+
+/** Le blocage en cours (fin et secondes restantes), ou null si le compte n'est pas bloqué. */
+export async function passwordLock(accountId) {
+  const { rows } = await query(
+    `SELECT password_locked_until AS until,
+       ceil(extract(epoch FROM (password_locked_until - now())))::int AS seconds
+     FROM accounts WHERE id = $1 AND password_locked_until > now()`,
+    [accountId],
+  );
+  return rows[0] ?? null;
+}
+
+/**
+ * Note un échec sur le mot de passe actuel. Au bout de maxFailures échecs, le compte est bloqué
+ * pendant lockMinutes. Un échec après la fin d'un blocage repart de 1.
+ * Une seule requête UPDATE : deux échecs simultanés ne peuvent pas se perdre.
+ */
+export async function recordPasswordFailure(
+  accountId,
+  maxFailures,
+  lockMinutes,
+) {
+  const { rows } = await query(
+    `UPDATE accounts SET
+       password_failed_attempts = CASE
+         WHEN password_locked_until <= now() THEN 1
+         ELSE password_failed_attempts + 1 END,
+       password_locked_until = CASE
+         WHEN password_locked_until <= now() THEN NULL
+         WHEN password_failed_attempts + 1 >= $2 THEN now() + make_interval(mins => $3)
+         ELSE password_locked_until END
+     WHERE id = $1
+     RETURNING password_failed_attempts AS attempts, password_locked_until AS until,
+       ceil(extract(epoch FROM (password_locked_until - now())))::int AS seconds`,
+    [accountId, maxFailures, lockMinutes],
+  );
   return rows[0];
 }
 
@@ -113,12 +181,15 @@ export async function replaceCode(client, id, newCodeHash) {
 }
 
 export async function deleteRegistration(client, id) {
-  await query('DELETE FROM registrations WHERE id = $1', [id], client);
+  await query("DELETE FROM registrations WHERE id = $1", [id], client);
 }
 
 // --- Jetons de rafraîchissement ---------------------------------------------------------------
 
-export async function insertRefreshToken(client, { accountId, familyId, tokenHash, credentialVersion, ttlDays }) {
+export async function insertRefreshToken(
+  client,
+  { accountId, familyId, tokenHash, credentialVersion, ttlDays },
+) {
   await query(
     `INSERT INTO refresh_tokens (account_id, family_id, token_hash, credential_version, expires_at)
      VALUES ($1, $2, $3, $4, now() + make_interval(days => $5))`,
@@ -138,11 +209,19 @@ export async function lockRefreshToken(client, tokenHash) {
 }
 
 export async function markReplaced(client, id) {
-  await query('UPDATE refresh_tokens SET replaced_at = now() WHERE id = $1', [id], client);
+  await query(
+    "UPDATE refresh_tokens SET replaced_at = now() WHERE id = $1",
+    [id],
+    client,
+  );
 }
 
 export async function revokeFamily(client, familyId) {
-  await query('UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL', [familyId], client);
+  await query(
+    "UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL",
+    [familyId],
+    client,
+  );
 }
 
 // --- Mot de passe oublié ------------------------------------------------------------------------
@@ -158,7 +237,11 @@ export async function recentResetExists(accountId) {
 
 /** Un seul lien valable à la fois : les précédents sont supprimés. */
 export async function replaceReset(client, accountId, tokenHash) {
-  await query('DELETE FROM password_resets WHERE account_id = $1 AND used_at IS NULL', [accountId], client);
+  await query(
+    "DELETE FROM password_resets WHERE account_id = $1 AND used_at IS NULL",
+    [accountId],
+    client,
+  );
   await query(
     `INSERT INTO password_resets (account_id, token_hash, expires_at)
      VALUES ($1, $2, now() + interval '30 minutes')`,
@@ -177,13 +260,19 @@ export async function lockReset(client, tokenHash) {
 }
 
 export async function markResetUsed(client, id) {
-  await query('UPDATE password_resets SET used_at = now() WHERE id = $1', [id], client);
+  await query(
+    "UPDATE password_resets SET used_at = now() WHERE id = $1",
+    [id],
+    client,
+  );
 }
 
 // --- Purge des données temporaires (RGPD : durée de conservation limitée) ------------------------
 
 export async function purgeExpired() {
-  const registrations = await query('DELETE FROM registrations WHERE expires_at < now()');
+  const registrations = await query(
+    "DELETE FROM registrations WHERE expires_at < now()",
+  );
   const tokens = await query(
     `DELETE FROM refresh_tokens
      WHERE expires_at < now() OR revoked_at < now() - interval '7 days' OR replaced_at < now() - interval '7 days'`,
@@ -191,5 +280,9 @@ export async function purgeExpired() {
   const resets = await query(
     "DELETE FROM password_resets WHERE expires_at < now() - interval '1 day' OR used_at IS NOT NULL",
   );
-  return { registrations: registrations.rowCount, refreshTokens: tokens.rowCount, passwordResets: resets.rowCount };
+  return {
+    registrations: registrations.rowCount,
+    refreshTokens: tokens.rowCount,
+    passwordResets: resets.rowCount,
+  };
 }

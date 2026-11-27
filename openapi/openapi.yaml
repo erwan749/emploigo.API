@@ -364,14 +364,13 @@ paths:
               application/json:
                 { schema: { $ref: "#/components/schemas/Error" } },
             }
-        "410":
+        "401":
           description: Lien expiré (`EXPIRED_LINK`) ou déjà utilisé (`USED_LINK`)
           content:
             {
               application/json:
                 { schema: { $ref: "#/components/schemas/Error" } },
             }
-        "429": { $ref: "#/components/responses/RateLimited" }
 
   /api/me:
     get:
@@ -462,7 +461,14 @@ paths:
                 { schema: { $ref: "#/components/schemas/Error" } },
             }
         "401":
-          description: Non connecté, ou mot de passe actuel incorrect (`INVALID_CREDENTIALS`)
+          description: Non connecté, ou mot de passe actuel incorrect (`INVALID_CREDENTIALS`, essais restants dans `details.remainingAttempts`)
+          content:
+            {
+              application/json:
+                { schema: { $ref: "#/components/schemas/Error" } },
+            }
+        "429":
+          description: Modification bloquée 15 minutes après 3 échecs (`PASSWORD_LOCKED`, en-tête Retry-After, fin du blocage dans `details.lockedUntil`) ou limite de débit (`RATE_LIMITED`)
           content:
             {
               application/json:
@@ -917,6 +923,7 @@ components:
             - INVALID_INPUT
             - WEAK_PASSWORD
             - SAME_PASSWORD
+            - PASSWORD_LOCKED
             - INVALID_USERNAME
             - USERNAME_UNAVAILABLE
             - ACCOUNT_ALREADY_EXISTS

@@ -407,17 +407,44 @@ export async function resetPassword({ token, password, confirmation }) {
   return { changed: true };
 }
 
+const MAX_PASSWORD_FAILURES = 3;
+const PASSWORD_LOCK_MINUTES = 15;
+
+/** 429 : trop d'échecs sur le mot de passe actuel, la modification est bloquée jusqu'à lock.until. */
+const passwordLocked = (lock) =>
+  new ApiError(
+    429,
+    "PASSWORD_LOCKED",
+    `Trop d’essais : réessaie dans ${Math.ceil(lock.seconds / 60)} min`,
+    {
+      retryAfter: lock.seconds,
+      details: { lockedUntil: lock.until },
+    },
+  );
 /** Changement du mot de passe connecté : les autres appareils sont déconnectés, celui-ci reçoit une nouvelle session. */
 export async function changeOwnPassword(
   accountId,
   { currentPassword, password, confirmation },
 ) {
+  const lock = await repo.passwordLock(accountId);
+  if (lock) throw passwordLocked(lock);
   const account = await repo.findAccountById(accountId);
   if (!(await verifyPassword(account?.password_hash, currentPassword))) {
+    const failure = await repo.recordPasswordFailure(
+      accountId,
+      MAX_PASSWORD_FAILURES,
+      PASSWORD_LOCK_MINUTES,
+    );
+    if (failure.until) throw passwordLocked(failure);
     throw new ApiError(
       401,
       "INVALID_CREDENTIALS",
       "Mot de passe actuel incorrect",
+      {
+        details: {
+          remainingAttempts: MAX_PASSWORD_FAILURES - failure.attempts,
+        },
+      },
     );
   }
   checkNewPassword(password, confirmation);
