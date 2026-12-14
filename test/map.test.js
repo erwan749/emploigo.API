@@ -5,6 +5,7 @@ import { api, bearer, closeDatabase, createYouth, resetDatabase } from './helper
 
 let youth;
 const DARCY = '5.0340,47.3228,1';
+const DARCY_ZONE = '5.0250,47.3200,5.0450,47.3280';
 
 before(async () => {
   await resetDatabase();
@@ -24,7 +25,7 @@ describe('accès à la carte', () => {
     const admin = await createYouth('conseillere');
     await query("UPDATE accounts SET role = 'ADMIN' WHERE username = 'conseillere'");
     // Le rôle est dans le JWT : une nouvelle connexion le reflète.
-    const login = await api().post('/api/auth/login').send({ identifier: 'conseillere', password: 'Ab1!xyzw' }).expect(200);
+    const login = await api().post('/api/auth/login').send({ identifier: 'conseillere', password: 'Ab1!xyzw2026' }).expect(200);
     assert.ok(admin);
     const res = await api().get('/api/establishments').set(bearer(login.body)).expect(403);
     assert.equal(res.body.code, 'FORBIDDEN');
@@ -74,6 +75,23 @@ describe('recherche', () => {
     assert.ok(!res.body.items.some((i) => i.siret === '99900000400014'), "l'hypermarché est loin des arrêts");
   });
 
+  it('ne place que les établissements de la zone visible (Search-Bounds)', async () => {
+    const all = await get('/api/establishments/points').expect(200);
+    const zone = await get('/api/establishments/points', { 'Search-Bounds': DARCY_ZONE }).expect(200);
+    assert.ok(zone.body.items.length > 0 && zone.body.items.length < all.body.items.length);
+    assert.ok(zone.body.items.every((p) => p.longitude >= 5.025 && p.longitude <= 5.045 && p.latitude >= 47.32 && p.latitude <= 47.328));
+  });
+
+  it('renvoie une liste vide, sans erreur, quand la zone visible est vide', async () => {
+    const res = await get('/api/establishments/points', { 'Search-Bounds': '2.00,45.00,2.10,45.10' }).expect(200);
+    assert.deepEqual(res.body.items, []);
+  });
+
+  it('combine la zone visible avec les autres filtres', async () => {
+    const res = await get('/api/establishments/points?sector=FOOD', { 'Search-Bounds': DARCY_ZONE }).expect(200);
+    assert.ok(res.body.items.every((p) => p.sector === 'FOOD'));
+  });
+
   it('refuse des critères invalides', async () => {
     await get('/api/establishments?sector=INCONNU').expect(400);
     await get('/api/establishments?sort=DISTANCE').expect(400);
@@ -81,6 +99,9 @@ describe('recherche', () => {
     await get('/api/establishments', { 'Search-Area': '5.03,47.32,9' }).expect(400);
     await get('/api/establishments', { 'Search-Area': 'nimporte' }).expect(400);
     await get(`/api/establishments?q=${'a'.repeat(101)}`).expect(400);
+    await get('/api/establishments/points', { 'Search-Bounds': 'nimporte' }).expect(400);
+    await get('/api/establishments/points', { 'Search-Bounds': '5.05,47.33,5.02,47.32' }).expect(400); // min > max
+    await get('/api/establishments/points', { 'Search-Bounds': '5.02,47.32,200,47.33' }).expect(400); // hors limites
   });
 
   it('place sur la carte les seuls établissements localisés', async () => {

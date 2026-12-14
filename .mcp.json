@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ado": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "@azure-devops/mcp", "DIIAGE1-P2-G1"],
+      "env": {
+        "ado_mcp_project": "DI1-P2-G1"
+      }
+    }
+  }
+}

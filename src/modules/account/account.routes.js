@@ -7,6 +7,7 @@ import { authenticate } from '../../middlewares/authenticate.js';
 import { codeLimiter } from '../../middlewares/rate-limit.js';
 import { validateBody } from '../../middlewares/validate.js';
 import { changeOwnPassword, publicAccount, verifyPassword } from '../auth/auth.service.js';
+import { verifyGoogleIdToken } from '../auth/google.js';
 import { AVATARS } from '../auth/rules.js';
 
 // Le compte du jeune connecté : profil, avatar, mot de passe, export et suppression (RGPD).
@@ -66,10 +67,20 @@ accountRouter.get('/export', async (req, res) => {
  * Droit à l'effacement (RGPD, article 17) : le compte et tout ce qui s'y rattache (carnet,
  * historique, jetons) sont supprimés immédiatement, par les clés étrangères ON DELETE CASCADE.
  * Le mot de passe est redemandé : un téléphone prêté ne doit pas suffire à supprimer un compte.
+ * Un compte créé par Google, sans mot de passe, se confirme par une nouvelle connexion Google.
  */
-accountRouter.delete('/', codeLimiter, validateBody(z.object({ password })), async (req, res) => {
-  if (!(await verifyPassword(req.account.password_hash, req.body.password))) {
-    throw new ApiError(401, 'INVALID_CREDENTIALS', 'Mot de passe incorrect');
+const deletion = z.object({ password: password.optional(), idToken: z.string().min(1).max(4096).optional() });
+
+accountRouter.delete('/', codeLimiter, validateBody(deletion), async (req, res) => {
+  if (req.account.password_hash) {
+    if (!(await verifyPassword(req.account.password_hash, req.body.password ?? ''))) {
+      throw new ApiError(401, 'INVALID_CREDENTIALS', 'Mot de passe incorrect');
+    }
+  } else {
+    const google = req.body.idToken ? await verifyGoogleIdToken(req.body.idToken) : null;
+    if (google?.sub !== req.account.google_sub) {
+      throw new ApiError(401, 'INVALID_CREDENTIALS', 'Reconnecte-toi avec Google pour confirmer');
+    }
   }
   await query('DELETE FROM accounts WHERE id = $1', [req.account.id]);
   await sendMailQuietly(req.account.email, templates.accountDeleted());

@@ -10,13 +10,13 @@ Elle reprend le modèle de données et la logique de recherche du backend Java/S
 | Mots de passe hachés | Argon2id (`src/modules/auth/passwords.js`) |
 | Jetons JWT | JWT d'accès de 15 min + jeton de rafraîchissement avec rotation (`src/modules/auth/tokens.js`) |
 | Validation de l'e-mail | Code à 6 chiffres envoyé par e-mail, compte créé seulement après validation |
-| Compte : e-mail, pseudo, avatar (3 choix) | `POST /api/auth/signup`, `GET /api/avatars` |
+| Compte : e-mail, pseudo, avatar (8 choix) | `POST /api/auth/signup`, `/signup/verify`, `/signup/confirm`, `GET /api/avatars` |
 | Connexion, mot de passe oublié, suppression du compte | `/api/auth/login`, `/api/auth/password/*`, `DELETE /api/me` |
 | Carte, filtres combinables par secteur et par métier | `/api/establishments`, `/api/establishments/points` |
 | Fiche entreprise : nom, adresse, secteur, métiers | `GET /api/establishments/{siret}` |
 | Favoris, « Je veux contacter », « J'ai postulé » | `/api/logbook/...` |
 | Historique des entreprises consultées | `/api/history` (noté automatiquement à chaque fiche ouverte) |
-| Géolocalisation volontaire, jamais conservée | En-tête `Search-Area`, ni stocké ni journalisé |
+| Géolocalisation volontaire, jamais conservée | En-têtes `Search-Area` et `Search-Bounds`, ni stockés ni journalisés |
 | Conteneuriser l'API et la base (OPS) | `Dockerfile`, `compose.yml` |
 
 ## Démarrer en local
@@ -76,18 +76,19 @@ openapi/openapi.yaml     contrat de l'API
 
 ## Utiliser l'API depuis l'app Android
 
-1. **Inscription** : `POST /api/auth/signup` → `{ registrationId }`. Le jeune reçoit un code par e-mail.
-2. **Validation** : `POST /api/auth/signup/confirm { registrationId, code }` → une session.
-3. **Connexion** : `POST /api/auth/login { identifier, password }` (e-mail ou pseudo) → une session.
-4. Une session contient `accessToken` (JWT, 15 min) et `refreshToken` (30 jours). Envoyer `Authorization: Bearer <accessToken>` sur chaque appel. Garder le `refreshToken` dans un stockage chiffré.
-5. Sur `401 TOKEN_EXPIRED` : `POST /api/auth/refresh { refreshToken }` → nouvelle paire. L'ancien jeton ne sert plus (le réutiliser ferme la session : protection contre le vol).
-6. **Position** : seulement si le jeune l'accepte, dans l'en-tête `Search-Area: longitude,latitude,rayonKm` (ex. `5.0415,47.3220,2`), jamais dans l'URL.
+1. **Inscription (écran 06)** : `POST /api/auth/signup { email, password, confirmation, acceptedTerms }` → `{ registrationId }`. Le jeune reçoit un code par e-mail.
+2. **Code (écran 07)** : `POST /api/auth/signup/verify { registrationId, code }` → `{ verified: true }`.
+3. **Profil (écran 08)** : `POST /api/auth/signup/confirm { registrationId, username, avatar }` → compte créé, une session.
+4. **Connexion** : `POST /api/auth/login { identifier, password }` (e-mail ou pseudo) → une session.
+5. Une session contient `accessToken` (JWT, 15 min) et `refreshToken` (30 jours). Envoyer `Authorization: Bearer <accessToken>` sur chaque appel. Garder le `refreshToken` dans un stockage chiffré.
+6. Sur `401 TOKEN_EXPIRED` : `POST /api/auth/refresh { refreshToken }` → nouvelle paire. L'ancien jeton ne sert plus (le réutiliser ferme la session : protection contre le vol).
+7. **Position** : seulement si le jeune l'accepte, dans l'en-tête `Search-Area: longitude,latitude,rayonKm` (ex. `5.0415,47.3220,2`), jamais dans l'URL. La zone visible de la carte passe de la même façon dans l'en-tête Search-Bounds: minLng,minLat,maxLng,maxLat (ex. 5.0250,47.3200,5.0450,47.3280).
 
 Les `operationId` de l'OpenAPI permettent de générer un client Kotlin (OpenAPI Generator). `DELETE /api/me` attend un corps JSON (`{ "password": "..." }`) : avec Retrofit, utiliser `@HTTP(method = "DELETE", hasBody = true)` ; Ktor l'accepte directement.
 
 ## Sécurité et RGPD
 
-- **Mots de passe** : Argon2id (paramètres minimum OWASP). Règle : 8 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial. Comparaison à temps constant, même quand le compte n'existe pas.
+- **Mots de passe** : Argon2id (paramètres minimum OWASP). Règle : 12 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial. Comparaison à temps constant, même quand le compte n'existe pas.
 - **JWT** : HS256 imposé (pas de `alg: none`), émetteur et audience vérifiés, aucune donnée personnelle dedans. Le compte est relu à chaque requête : changer de mot de passe ou supprimer le compte coupe l'accès tout de suite.
 - **Pas d'énumération des comptes** : l'inscription et le mot de passe oublié répondent pareil, que l'adresse ait un compte ou non.
 - **Codes et liens** : seule leur empreinte est stockée (HMAC / SHA-256). 5 essais par code, inscription supprimée après 15 échecs, renvoi au plus 1 fois par minute, lien de réinitialisation valable 30 min et une seule fois.
@@ -102,7 +103,7 @@ Les `operationId` de l'OpenAPI permettent de générer un client Kotlin (OpenAPI
 
 - `Dockerfile` : Node 24 Alpine, dépendances de production seulement, utilisateur non root, `HEALTHCHECK` sur `GET /api/ping` (vérifie aussi la base).
 - `compose.yml` : conteneur en lecture seule, `no-new-privileges`, rotation des journaux Docker.
-- Journaux **JSON sur stdout**, prêts pour la collecte puis Loki / Grafana. Les en-têtes `Authorization`, `Search-Area` et `Place-Query` sont masqués.
+- Journaux **JSON sur stdout**, prêts pour la collecte puis Loki / Grafana. Les en-têtes `Authorization`, `Search-Area`, `Place-Query` et `Search-Bounds` sont masqués.
 - Migrations : `node scripts/migrate.js` (verrou PostgreSQL : deux conteneurs ne migrent jamais en même temps). Puis appliquer `db/grants/api.sql` pour donner à l'API un rôle aux droits minimaux, distinct du propriétaire de la base.
 - En production : `NODE_ENV=production` impose `MAIL_MODE=smtp` et refuse un `JWT_SECRET` de moins de 32 caractères. Derrière un reverse proxy, mettre `TRUST_PROXY=1`.
 
@@ -112,10 +113,27 @@ Les `operationId` de l'OpenAPI permettent de générer un client Kotlin (OpenAPI
 - **Connexion Google** : non reprise (hors périmètre du MVP).
 - **Nouveau** : avatar, carnet de démarches, historique, export et suppression du compte.
 - **Repris à l'identique** : schéma et référentiels (communes, secteurs, NAF, ROME, correspondances métiers ↔ activités), recherche tolérante aux fautes, tri par distance, suggestions « Quoi ? » et « Où ? », mise en forme des noms.
-- **Import des données** (SIRENE, BAN, GTFS Divia) : c'est le rôle du *worker*, pas de l'API. L'API lit les tables qu'il remplit ; en développement, `npm run seed:dev` les remplit avec des données fictives.
+- **Import des données** (BAN, GTFS Divia) : c'est le rôle du *worker*, pas de l'API. L'API lit les tables qu'il remplit ; en développement, `npm run seed:dev` les remplit avec des données fictives. L'import **SIRENE** est porté en Node.js (ci-dessous).
+
+## Import des entreprises (SIRENE)
+
+```sh
+npm run import:sirene                      # télécharge puis importe (≈ 9 000 établissements, 1 min)
+npm run import:sirene -- --dry-run         # tout sauf l'écriture en base
+npm run import:sirene -- --save=dump.json  # garde l'export téléchargé
+npm run import:sirene -- --file=dump.json  # rejoue un export sans réseau
+npm run import:sirene -- --min-score=0.8   # seuil du géocodage (0,7 par défaut, ou SIRENE_MIN_SCORE)
+```
+
+- **Source** : copie Opendatasoft du stock SIRENE de l'INSEE (Licence Ouverte 2.0, mise à jour mensuelle), qui contient déjà la géolocalisation calculée par l'INSEE. Filtre : les 23 communes de `reference.communes`, établissements actifs, employeurs et diffusibles.
+- **Géocodage** : seulement pour les adresses sans coordonnées, par la Géoplateforme IGN (`data.geopf.fr/geocodage`, l'ancienne `api-adresse.data.gouv.fr` est fermée), en un seul envoi CSV. Un résultat sous le seuil, introuvable ou dans une autre commune est rejeté. Les coordonnées déjà calculées pour la même adresse sont réutilisées : une adresse n'est géocodée qu'une fois.
+- **Rejets** : `logs/sirene-import-<date>.csv` (SIRET, raison, score, adresse envoyée, résultat proposé). Un établissement sans position fiable est gardé mais caché (`INCOMPLETE`) : ni sur la carte ni dans la liste.
+- **Relançable** : écriture par SIRET (`ON CONFLICT`), sans doublon. Les établissements disparus de la source sont notés `NOT_FOUND`, sauf si la source paraît incomplète (moins de la moitié des établissements publiés). Les colonnes éditoriales (`visible`, `description`, `image_file`, `jobs_url`) et les SIRET fictifs `999…` ne sont jamais touchés.
+- **RGPD** : un entrepreneur individuel sans enseigne n'est pas importé (son nom serait celui d'une personne) ; les établissements en diffusion partielle ne sont jamais téléchargés.
+- Premier import (6 décembre 2026) : 8 933 lus, 8 541 importés, 8 257 publiés ; 390 sans enseigne, 23 adresses non géocodées (voies sans numéro, ex. « ZONE MILITAIRE »), 2 incomplets. Les syndicats de copropriété (9110) et les SCI (6540) sont importés mais cachés : ils emploient sans recruter de jeunes.
 
 ## Limites connues et suites possibles
 
 - Les limites de débit sont gardées en mémoire : avec plusieurs conteneurs, brancher un magasin partagé (Redis) dans `src/middlewares/rate-limit.js`.
-- Les identifiants d'avatar (`AVATAR_1` à `AVATAR_3`) sont à aligner sur les noms retenus dans les maquettes Figma.
+- Les avatars `AVATAR_1` à `AVATAR_8` suivent l'ordre de l'écran Figma 09 : Neo, Max, Sam, Ace, Tao, Lily, Zen, Mika.
 - Le worker d'import reste à porter en Node.js si l'équipe veut un seul langage côté serveur.

@@ -11,10 +11,15 @@ export const app = createApp();
 export const api = () => request(app);
 export { sentMails };
 
-export const PASSWORD = 'Ab1!xyzw';
+export const PASSWORD = 'Ab1!xyzw2026';
 
 /** Base de test vide, migrée, avec le jeu de données fictif. */
 export async function resetDatabase() {
+  // Garde-fou : les tests vident la base, ils ne doivent jamais viser une base de dev ou de prod.
+  const base = new URL(process.env.DATABASE_URL).pathname.slice(1);
+  if (!base.endsWith('_test')) {
+    throw new Error(`Tests refusés : la base « ${base} » n'est pas une base de test (nom en *_test attendu)`);
+  }
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await client.connect();
   await client.query('DROP SCHEMA IF EXISTS reference CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
@@ -38,11 +43,13 @@ export function lastCode(email) {
 export async function createYouth(username, email = `${username}@example.org`) {
   const signup = await api()
     .post('/api/auth/signup')
-    .send({ email, username, avatar: 'AVATAR_1', password: PASSWORD, confirmation: PASSWORD, acceptedTerms: true })
+    .send({ email, password: PASSWORD, confirmation: PASSWORD, acceptedTerms: true })
     .expect(202);
+  const { registrationId } = signup.body;
+  await api().post('/api/auth/signup/verify').send({ registrationId, code: lastCode(email) }).expect(200);
   const confirm = await api()
     .post('/api/auth/signup/confirm')
-    .send({ registrationId: signup.body.registrationId, code: lastCode(email) })
+    .send({ registrationId, username, avatar: 'AVATAR_1' })
     .expect(201);
   return confirm.body;
 }

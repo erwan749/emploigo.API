@@ -16,7 +16,9 @@ info:
     le `message` est lisible. Une limite de débit dépassée répond `429 RATE_LIMITED`.
 
     **Géolocalisation.** La position du jeune n'est envoyée que s'il le choisit, dans l'en-tête
-    `Search-Area` (jamais dans l'URL). Elle n'est ni enregistrée ni journalisée.
+    `Search-Area`, et la zone visible de la carte dans l'en-tête `Search-Bounds` (jamais dans
+    l'URL). Elles ne sont ni enregistrées ni journalisées.
+
   contact:
     name: Mission Locale de l'arrondissement de Dijon
   license:
@@ -85,11 +87,12 @@ paths:
     post:
       operationId: signup
       tags: [Authentification]
-      summary: Demander une inscription (un code à 6 chiffres part par email)
+      summary: "Inscription, étape 1 (écran 06) : e-mail, mot de passe, CGU ; un code à 6 chiffres part par email"
       description: |
-        Le compte n'est créé qu'à la validation du code (`/api/auth/signup/confirm`). La réponse est
-        la même que l'adresse ait déjà un compte ou non, pour ne pas révéler les adresses inscrites :
-        le titulaire d'un compte existant reçoit un email qui l'en informe.
+        L'inscription suit les écrans Figma : `/signup` (06) → `/signup/verify` (07, code) →
+        `/signup/confirm` (08, pseudo et avatar ; le compte est créé à ce moment-là).
+        La réponse est la même que l'adresse ait déjà un compte ou non, pour ne pas révéler les
+        adresses inscrites : le titulaire d'un compte existant reçoit un email qui l'en informe.
       security: []
       requestBody:
         required: true
@@ -102,12 +105,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RegistrationResponse' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
-        '409':
-          description: Pseudo déjà pris (`USERNAME_UNAVAILABLE`)
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '422':
-          description: Pseudo hors règle (`INVALID_USERNAME`)
+        '400':
+          description: Entrée invalide (`INVALID_INPUT`) ou mot de passe trop faible (`WEAK_PASSWORD`, avec `details.missing`)
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -137,19 +136,22 @@ paths:
         '410':
           description: Aucune inscription en cours (`NO_PENDING_REGISTRATION`)
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '409':
+          description: Adresse déjà vérifiée, plus de code à envoyer (`ALREADY_VERIFIED`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '429':
           description: Un code vient de partir (`MAIL_RECENTLY_SENT`, en-tête Retry-After) ou limite de débit
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '503': { $ref: '#/components/responses/Unavailable' }
 
-  /api/auth/signup/confirm:
+  /api/auth/signup/verify:
     post:
-      operationId: confirmSignup
+      operationId: verifySignupCode
       tags: [Authentification]
-      summary: Valider l'email avec le code reçu, créer le compte et se connecter
+      summary: "Inscription, étape 2 (écran 07) : vérifier le code reçu par email"
       description: |
         5 essais par code, valable 15 minutes. Après 15 échecs au total, l'inscription est supprimée.
-        Si le pseudo a été pris entre-temps (409), renvoyer le même code avec un autre `username`.
+        Un code juste marque l'inscription comme vérifiée ; rappeler la route renvoie encore 200.
       security: []
       requestBody:
         required: true
@@ -161,26 +163,123 @@ paths:
               properties:
                 registrationId: { type: string, format: uuid }
                 code: { type: string, example: '123456', description: 'Espaces et tirets acceptés' }
-                username: { type: string, description: 'Autre pseudo, si celui de l’inscription a été pris' }
+      responses:
+        '200':
+          description: Adresse vérifiée
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [registrationId, verified]
+                properties:
+                  registrationId: { type: string, format: uuid }
+                  verified: { type: boolean, const: true }
+        '400':
+          description: Entrée invalide (`INVALID_INPUT`) ou code incorrect (`INVALID_CODE`, avec `details.remainingAttempts`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '410':
+          description: Code expiré (`CODE_EXPIRED`), trop d'essais (`CODE_ATTEMPTS_EXCEEDED`) ou aucune inscription (`NO_PENDING_REGISTRATION`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/auth/signup/confirm:
+    post:
+      operationId: confirmSignup
+      tags: [Authentification]
+      summary: "Inscription, étape 3 (écran 08) : pseudo et avatar, création du compte et connexion"
+      description: |
+        Demande un code déjà vérifié (`/signup/verify`). Si le pseudo est pris (409), l'inscription
+        reste ouverte : renvoyer un autre `username`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [registrationId, username, avatar]
+              properties:
+                registrationId: { type: string, format: uuid }
+                username:
+                  type: string
+                  description: 2 à 32 lettres sans accent, chiffres, _ ou ., sans deux points de suite ; enregistré en minuscules
+                  example: jeune_dijon
+                avatar: { $ref: '#/components/schemas/Avatar' }
+                acceptedTerms:
+                  type: boolean
+                  description: Obligatoire (true) pour une inscription commencée avec Google
       responses:
         '201':
           description: Compte créé et connecté
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Session' }
-        '400':
-          description: Entrée invalide (`INVALID_INPUT`) ou code incorrect (`INVALID_CODE`, avec `details.remainingAttempts`)
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '403':
+          description: Code pas encore vérifié (`EMAIL_NOT_VERIFIED`)
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '409':
           description: Compte déjà existant (`ACCOUNT_ALREADY_EXISTS`) ou pseudo pris (`USERNAME_UNAVAILABLE`)
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '410':
-          description: Code expiré (`CODE_EXPIRED`), trop d'essais (`CODE_ATTEMPTS_EXCEEDED`) ou aucune inscription (`NO_PENDING_REGISTRATION`)
+          description: Aucune inscription en cours ou inscription expirée après 24 h (`NO_PENDING_REGISTRATION`)
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '422':
-          description: Nouveau pseudo hors règle (`INVALID_USERNAME`)
+          description: Pseudo hors règle (`INVALID_USERNAME`)
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/auth/google:
+    post:
+      operationId: googleSignIn
+      tags: [Authentification]
+      summary: Continuer avec Google (écran 04)
+      description: |
+        L'app envoie l'`idToken` obtenu par Sign in with Google (Credential Manager). L'API vérifie
+        signature, émetteur, audience (`GOOGLE_CLIENT_IDS`), expiration et `email_verified`.
+        - compte déjà lié : 200, une session ;
+        - compte EmploiGo avec la même adresse : il est lié à Google (e-mail d'information), 200 ;
+        - aucun compte : 202 avec `registrationId`, puis `/signup/confirm` avec pseudo, avatar et
+          `acceptedTerms` (écran 08).
+        Seul l'identifiant Google (`sub`) est gardé.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idToken]
+              properties:
+                idToken: { type: string }
+      responses:
+        '200':
+          description: Connecté
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '202':
+          description: Premier passage, le profil reste à remplir
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [registrationId, email, profileRequired]
+                properties:
+                  registrationId: { type: string, format: uuid }
+                  email: { type: string, format: email }
+                  profileRequired: { type: boolean, const: true }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401':
+          description: Jeton refusé (`INVALID_GOOGLE_TOKEN`) ou adresse Google non vérifiée (`GOOGLE_EMAIL_NOT_VERIFIED`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '409':
+          description: L'adresse est déjà liée à un autre compte Google (`GOOGLE_ACCOUNT_MISMATCH`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503':
+          description: Connexion Google pas configurée sur ce serveur (`GOOGLE_NOT_CONFIGURED`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
 
   /api/auth/login:
     post:
@@ -347,16 +446,19 @@ paths:
       operationId: deleteMe
       tags: [Compte]
       summary: Supprimer son compte et toutes ses données (RGPD, droit à l'effacement)
-      description: Le mot de passe est redemandé. Le carnet, l'historique et les sessions sont supprimés avec le compte.
+      description: |
+        Le mot de passe est redemandé. Un compte créé par Google (sans mot de passe) envoie à la place
+        un nouvel `idToken` Google du même compte. Le carnet, l'historique et les sessions sont
+        supprimés avec le compte.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [password]
               properties:
                 password: { type: string, format: password }
+                idToken: { type: string, description: 'Compte Google sans mot de passe seulement' }
       responses:
         '204': { description: Compte supprimé }
         '400': { $ref: '#/components/responses/InvalidInput' }
@@ -424,6 +526,7 @@ paths:
         - { $ref: '#/components/parameters/Size' }
         - { $ref: '#/components/parameters/Transit' }
         - { $ref: '#/components/parameters/SearchArea' }
+        - { $ref: '#/components/parameters/SearchBounds' }
         - name: siret
           in: query
           description: Établissements d'un regroupement de points (200 au plus)
@@ -455,8 +558,20 @@ paths:
     get:
       operationId: listEstablishmentPoints
       tags: [Carte]
-      summary: Placer sur la carte les établissements d'une recherche
-      description: Mêmes filtres que la liste ; seuls les établissements localisés sont renvoyés.
+      summary: Placer sur la carte les établissements de la zone visible
+      description: |
+        Les points de la carte : SIRET, position et secteur, rien de plus (le nom est demandé à part,
+        seulement quand il y a la place de l'afficher). Mêmes filtres que la liste.
+
+        - L'application envoie la **zone visible** dans l'en-tête `Search-Bounds`
+          (`minLng,minLat,maxLng,maxLat`), jamais la position du jeune.
+        - Seuls les établissements publiés **et localisés** sont renvoyés : un établissement dont
+          l'adresse n'a pas pu être géocodée à l'import n'apparaît pas.
+        - Une zone sans établissement répond `200` avec `items: []` : ce n'est pas une erreur.
+        - 20 000 points au plus, triés par SIRET. Le regroupement en clusters est fait par
+          l'application.
+        - Les coordonnées viennent de l'import SIRENE (géolocalisation INSEE, à défaut Géoplateforme
+          IGN) : l'application n'appelle jamais de géocodeur.
       parameters:
         - { $ref: '#/components/parameters/Text' }
         - { $ref: '#/components/parameters/Job' }
@@ -465,9 +580,10 @@ paths:
         - { $ref: '#/components/parameters/Size' }
         - { $ref: '#/components/parameters/Transit' }
         - { $ref: '#/components/parameters/SearchArea' }
+        - { $ref: '#/components/parameters/SearchBounds' }
       responses:
         '200':
-          description: Points
+          description: Points de la zone (liste vide si la zone n'a aucun établissement)
           content:
             application/json:
               schema:
@@ -476,10 +592,33 @@ paths:
                 properties:
                   items:
                     type: array
+                    maxItems: 20000
                     items: { $ref: '#/components/schemas/EstablishmentPoint' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
+              examples:
+                zoneRemplie:
+                  summary: Centre de Dijon
+                  value:
+                    items:
+                      - { siret: '32305708300806', longitude: 5.098015, latitude: 47.310967, sector: RETAIL }
+                      - { siret: '99900000300013', longitude: 5.041, latitude: 47.327, sector: IT_DIGITAL }
+                zoneVide:
+                  summary: Zone sans établissement (pas une erreur)
+                  value:
+                    items: []
+        '400':
+          description: |
+            `INVALID_INPUT` : en-tête `Search-Bounds` illisible (« Zone visible illisible ») ou hors
+            limites (« Zone visible hors limites » : longitude hors ±180, latitude hors ±90, ou
+            minimum ≥ maximum), ou filtre inconnu.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: INVALID_INPUT, message: Zone visible hors limites }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   /api/establishments/suggestions:
     get:
@@ -786,6 +925,20 @@ components:
         Cercle de recherche « longitude,latitude,rayon en km » (WGS 84, rayon de 1 à 6), par exemple
         `5.0415,47.3220,2`. La position passe dans un en-tête, jamais dans l'URL, et n'est pas conservée.
       schema: { type: string }
+    SearchBounds:
+      name: Search-Bounds
+      in: header
+      description: |
+        Zone visible de la carte « minLng,minLat,maxLng,maxLat » (ouest, sud, est, nord ; WGS 84),
+        par exemple `5.0250,47.3200,5.0450,47.3280`. Ne renvoie que les établissements situés dans
+        ce rectangle. Nombres décimaux à 10 décimales au plus, sans notation scientifique ;
+        longitudes entre -180 et 180, latitudes entre -90 et 90, minimum < maximum.
+        Elle passe dans un en-tête, jamais dans l'URL : elle n'est ni conservée ni journalisée
+        (l'en-tête est masqué dans les journaux), car la zone regardée peut révéler où est le jeune.
+      schema:
+        type: string
+        pattern: '^-?\d{1,3}(\.\d{1,10})?,-?\d{1,2}(\.\d{1,10})?,-?\d{1,3}(\.\d{1,10})?,-?\d{1,2}(\.\d{1,10})?$'
+      example: '5.0250,47.3200,5.0450,47.3280'
 
   responses:
     InvalidInput:
@@ -805,6 +958,9 @@ components:
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Unavailable:
       description: Email non envoyé ou base indisponible (`UNAVAILABLE`)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    InternalError:
+      description: Erreur inattendue (`INTERNAL_ERROR`) ; le détail reste dans les journaux du serveur
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     LogbookEntry:
       description: État dans le carnet
@@ -847,7 +1003,8 @@ components:
 
     Avatar:
       type: string
-      enum: [AVATAR_1, AVATAR_2, AVATAR_3]
+      description: Les 8 avatars de l'écran Figma 09 (Neo, Max, Sam, Ace, Tao, Lily, Zen, Mika)
+      enum: [AVATAR_1, AVATAR_2, AVATAR_3, AVATAR_4, AVATAR_5, AVATAR_6, AVATAR_7, AVATAR_8]
 
     Sector:
       type: string
@@ -874,18 +1031,13 @@ components:
 
     SignupRequest:
       type: object
-      required: [email, username, avatar, password, confirmation, acceptedTerms]
+      required: [email, password, confirmation, acceptedTerms]
       properties:
         email: { type: string, format: email, maxLength: 320 }
-        username:
-          type: string
-          description: 2 à 32 lettres sans accent, chiffres, _ ou ., sans deux points de suite ; enregistré en minuscules
-          example: jeune_dijon
-        avatar: { $ref: '#/components/schemas/Avatar' }
         password:
           type: string
           format: password
-          description: 8 à 128 caractères, avec au moins une majuscule, une minuscule, un chiffre et un caractère spécial
+          description: 12 à 128 caractères, avec au moins une majuscule, une minuscule, un chiffre et un caractère spécial
         confirmation: { type: string, format: password }
         acceptedTerms: { type: boolean, const: true }
 

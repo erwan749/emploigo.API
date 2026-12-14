@@ -1,7 +1,7 @@
 // Accès à la base pour les comptes et l'authentification. Toutes les requêtes sont paramétrées.
 import { query } from '../../db.js';
 
-const ACCOUNT_COLUMNS = `id, public_id, email, username, avatar, password_hash, role,
+const ACCOUNT_COLUMNS = `id, public_id, email, username, avatar, password_hash, google_sub, role,
   credential_version, created_at, last_login_at`;
 
 export async function findAccountByEmail(email, client) {
@@ -29,12 +29,27 @@ export async function usernameTaken(username, client) {
   return rowCount > 0;
 }
 
-export async function insertAccount(client, { email, username, avatar, passwordHash }) {
+export async function findAccountByGoogleSub(googleSub, client) {
+  const { rows } = await query(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE google_sub = $1`, [googleSub], client);
+  return rows[0] ?? null;
+}
+
+/** Lie un compte existant à Google (même adresse, vérifiée par Google). */
+export async function linkGoogle(client, accountId, googleSub) {
   const { rows } = await query(
-    `INSERT INTO accounts (email, username, avatar, password_hash, terms_accepted_at, last_login_at)
-     VALUES ($1, $2, $3, $4, now(), now())
+    `UPDATE accounts SET google_sub = $2, last_login_at = now() WHERE id = $1 RETURNING ${ACCOUNT_COLUMNS}`,
+    [accountId, googleSub],
+    client,
+  );
+  return rows[0];
+}
+
+export async function insertAccount(client, { email, username, avatar, passwordHash, googleSub, termsAcceptedAt }) {
+  const { rows } = await query(
+    `INSERT INTO accounts (email, username, avatar, password_hash, google_sub, terms_accepted_at, last_login_at)
+     VALUES ($1, $2, $3, $4, $5, COALESCE($6, now()), now())
      RETURNING ${ACCOUNT_COLUMNS}`,
-    [email, username, avatar, passwordHash],
+    [email, username, avatar, passwordHash ?? null, googleSub ?? null, termsAcceptedAt ?? null],
     client,
   );
   return rows[0];
@@ -63,18 +78,10 @@ export async function changePassword(client, accountId, passwordHash) {
 
 export async function insertRegistration(client, registration) {
   const { rows } = await query(
-    `INSERT INTO registrations (id, email, username, avatar, password_hash, code_hash,
-       code_expires_at, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, now() + interval '15 minutes', now() + interval '24 hours')
+    `INSERT INTO registrations (id, email, password_hash, code_hash, code_expires_at, expires_at, terms_accepted_at)
+     VALUES ($1, $2, $3, $4, now() + interval '15 minutes', now() + interval '24 hours', now())
      RETURNING id, code_expires_at, expires_at`,
-    [
-      registration.id,
-      registration.email,
-      registration.username,
-      registration.avatar,
-      registration.passwordHash,
-      registration.codeHash,
-    ],
+    [registration.id, registration.email, registration.passwordHash, registration.codeHash],
     client,
   );
   return rows[0];
@@ -110,6 +117,26 @@ export async function replaceCode(client, id, newCodeHash) {
     client,
   );
   return rows[0];
+}
+
+/**
+ * Première connexion Google : inscription déjà vérifiée (Google a confirmé l'adresse), sans mot de
+ * passe ni code utilisable. Il reste à choisir pseudo et avatar et à accepter les CGU (écran 08).
+ */
+export async function insertGoogleRegistration(client, { id, email, googleSub, codeHash }) {
+  const { rows } = await query(
+    `INSERT INTO registrations (id, email, google_sub, code_hash, code_expires_at, expires_at, verified_at)
+     VALUES ($1, $2, $3, $4, now(), now() + interval '24 hours', now())
+     RETURNING id, expires_at`,
+    [id, email, googleSub, codeHash],
+    client,
+  );
+  return rows[0];
+}
+
+/** Le code est bon : l'adresse est vérifiée, le compte peut être créé (écran 08). */
+export async function markRegistrationVerified(client, id) {
+  await query('UPDATE registrations SET verified_at = now() WHERE id = $1', [id], client);
 }
 
 export async function deleteRegistration(client, id) {

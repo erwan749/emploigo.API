@@ -14,7 +14,8 @@
     "migrate": "node --env-file-if-exists=.env scripts/migrate.js",
     "seed:dev": "node --env-file-if-exists=.env scripts/seed-dev.js",
     "purge": "node --env-file-if-exists=.env scripts/purge.js",
-    "test": "node --env-file-if-exists=.env.test --test --test-concurrency=1 \"test/**/*.test.js\""
+    "test": "node --env-file-if-exists=.env.test --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "import:sirene": "node --env-file-if-exists=.env scripts/import-sirene.js"
   },
   "dependencies": {
     "argon2": "^0.45.2",
@@ -22,6 +23,7 @@
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.4",
     "helmet": "^8.3.0",
+    "jose": "^6.3.0",
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^10.6.0",
     "pg": "^8.23.1",

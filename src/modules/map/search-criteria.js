@@ -104,6 +104,7 @@ export function parseCriteria(req, { withSirets = false } = {}) {
     sizes: enumList(q.size, SIZES, 'size'),
     nearTransit: boolean(q.transit, 'transit'),
     area: parseSearchArea(req.get('search-area')),
+    bounds: parseSearchBounds(req.get('search-bounds')),
     sirets,
   };
 }
@@ -122,6 +123,23 @@ export function parsePaging(req, criteria) {
 /** Un texte tapé dans « Quoi ? » ou « Où ? » : avec moins de 2 lettres, il trouve trop pour suggérer. */
 export function isLongEnough(typed) {
   return [...typed].filter((character) => /\p{L}/u.test(character)).length >= 2;
+}
+
+const BOUNDS = /^(-?\d{1,3}(?:\.\d{1,10})?),(-?\d{1,2}(?:\.\d{1,10})?),(-?\d{1,3}(?:\.\d{1,10})?),(-?\d{1,2}(?:\.\d{1,10})?)$/;
+
+/**
+ * La zone visible de la carte « minLng,minLat,maxLng,maxLat », lue dans l'en-tête Search-Bounds.
+ * Comme Search-Area, elle passe dans un en-tête et jamais dans l'URL, et elle n'est ni
+ * enregistrée ni journalisée : la zone regardée révèle où se trouve le jeune.
+ */
+export function parseSearchBounds(header) {
+  if (header === undefined) return null;
+  const match = BOUNDS.exec(String(header).trim());
+  if (!match) throw badRequest('Zone visible illisible');
+  const [minLng, minLat, maxLng, maxLat] = match.slice(1).map(Number);
+  const outOfRange = [minLng, maxLng].some((v) => Math.abs(v) > 180) || [minLat, maxLat].some((v) => Math.abs(v) > 90);
+  if (outOfRange || minLng >= maxLng || minLat >= maxLat) throw badRequest('Zone visible hors limites');
+  return { minLng, minLat, maxLng, maxLat };
 }
 
 export { text as readText };
