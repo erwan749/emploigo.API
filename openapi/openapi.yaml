@@ -536,7 +536,9 @@ paths:
             items: { type: string, pattern: '^[0-9]{14}$' }
         - name: sort
           in: query
-          description: DISTANCE demande l'en-tête Search-Area
+          description: >-
+            DISTANCE demande l'en-tête Search-Area (distance au lieu) ou Search-Bounds (distance au
+            centre de la zone visible : la liste de la carte). distanceMeters n'est rempli qu'avec Search-Area.
           schema: { type: string, enum: [RELEVANCE, DISTANCE, NAME], default: RELEVANCE }
         - name: page
           in: query
@@ -893,8 +895,16 @@ components:
     Job:
       name: job
       in: query
-      description: Libellé exact d'un métier ROME (tel que suggéré) — les établissements qui l'exercent
-      schema: { type: string, maxLength: 255 }
+      description: |
+        Libellé exact d'un métier ROME (tel que suggéré) : les établissements qui l'exercent.
+        Répétable (`?job=A&job=B`, 20 au plus) : les établissements qui exercent au moins un de ces
+        métiers. Pas de séparation par virgules, un libellé peut en contenir une.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 20
+        items: { type: string, maxLength: 255 }
     Sector:
       name: sector
       in: query
@@ -1116,7 +1126,8 @@ components:
     EstablishmentDetail:
       type: object
       required: [siret, name, companyName, sector, activity, address, commune, longitude, latitude, description,
-        imageUrl, jobsUrl, jobs, headcountRange, companyCategory, companyCreationYear, ess, nearestStop, logbook]
+        imageUrl, jobsUrl, jobs, headcountRange, headcount, companyCategory, companyCreationYear, ess, nearestStop,
+        rating, logbook]
       properties:
         siret: { type: string }
         name: { type: string }
@@ -1135,6 +1146,10 @@ components:
           description: Métiers qui s'exercent dans son activité (12 au plus)
           items: { type: string }
         headcountRange: { type: [string, 'null'], description: "Tranche d'effectif INSEE", example: '11' }
+        headcount:
+          type: [string, 'null']
+          description: Tranche d'effectif en clair ; null si inconnue ou sans salarié (l'app cache alors la ligne)
+          example: 10 à 19 salariés
         companyCategory: { type: [string, 'null'], enum: [PME, ETI, GE, null] }
         companyCreationYear: { type: [integer, 'null'] }
         ess: { type: boolean, description: 'Économie sociale et solidaire' }
@@ -1147,7 +1162,27 @@ components:
                 name: { type: string }
                 mode: { type: string, enum: [TRAM, BUS] }
                 distanceMeters: { type: integer }
-        logbook: { $ref: '#/components/schemas/LogbookEntry' }
+        rating:
+          description: |
+            Note EmploiGo sur 5 (écran 13) et ses critères. Les critères sont encore en cours de définition :
+            toujours null pour l'instant. L'app n'affiche la note que si elle est présente.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [score, criteria]
+              properties:
+                score: { type: number, minimum: 0, maximum: 5 }
+                criteria:
+                  type: array
+                  items:
+                    type: object
+                    required: [label, score]
+                    properties:
+                      label: { type: string, example: Temps de réponse }
+                      score: { type: number, minimum: 0, maximum: 5 }
+        logbook:
+          $ref: '#/components/schemas/LogbookEntry'
+          description: État du carnet du jeune connecté ; `favorite` dit si l'entreprise est dans ses favoris
 
     WhatSuggestions:
       type: object

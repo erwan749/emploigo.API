@@ -3,6 +3,7 @@
 import { query } from '../../db.js';
 import { establishmentName, displayName } from './display-name.js';
 import { TRANSIT_METERS } from './search-criteria.js';
+import { headcountLabel } from './headcount.js';
 
 export const TABLES = `
   FROM establishments e
@@ -58,15 +59,26 @@ function distance(params, area) {
   return `ST_Distance(e.location, ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography)`;
 }
 
+/**
+ * Le point d'où se mesure le tri par distance : le lieu de Search-Area, sinon le centre de la zone
+ * visible (Search-Bounds). La liste de la carte montre ainsi d'abord ce qui est au milieu de l'écran.
+ */
+function sortOrigin(criteria) {
+  if (criteria.area) return criteria.area;
+  const { minLng, minLat, maxLng, maxLat } = criteria.bounds;
+  return { longitude: (minLng + maxLng) / 2, latitude: (minLat + maxLat) / 2 };
+}
+
 /** Les clauses WHERE des critères donnés ; un critère vide ne filtre rien. */
 function whereClauses(criteria, params) {
   const where = [`WHERE ${PUBLISHED}`];
   if (criteria.text) where.push(textMatches(SEARCHED, params.named('text', criteria.text)));
-  if (criteria.job) {
+  // Un établissement qui exerce au moins un des métiers choisis.
+  if (criteria.jobs.length) {
     where.push(`AND EXISTS (
       SELECT 1 FROM reference.jobs j
       JOIN reference.job_activities ja ON ja.rome_code = j.rome_code
-      WHERE j.label = ${params.add(criteria.job)}
+      WHERE j.label = ANY(${params.add(criteria.jobs)}::text[])
         AND ja.nomenclature = e.activity_nomenclature AND ja.activity_code = e.activity_code)`);
   }
   if (criteria.sectors.length) where.push(`AND a.sector_code = ANY(${params.add(criteria.sectors)}::text[])`);
@@ -143,7 +155,7 @@ export async function searchEstablishments(criteria, { sort, page, pageSize }) {
   const countParams = params.values.slice();
   const order = {
     RELEVANCE: criteria.text ? `${relevance(SEARCHED, params.named('text', criteria.text))} DESC, ${BY_NAME}` : BY_NAME,
-    DISTANCE: criteria.area ? `${distance(params, criteria.area)}, e.siret` : BY_NAME,
+    DISTANCE: criteria.area || criteria.bounds ? `${distance(params, sortOrigin(criteria))}, e.siret` : BY_NAME,
     NAME: BY_NAME,
   }[sort];
   const distanceColumn = criteria.area ? `round(${distance(params, criteria.area)})::int` : 'NULL::int';
@@ -217,12 +229,16 @@ export async function findDetail(siret) {
     jobsUrl: row.jobs_url,
     jobs: jobs.get(`${row.activity_nomenclature}|${row.activity_code}`) ?? [],
     headcountRange: row.headcount_range,
+    headcount: headcountLabel(row.headcount_range),
     companyCategory: row.company_category,
     companyCreationYear: row.creation_year,
     ess: row.ess,
     nearestStop: row.stop_name
       ? { name: row.stop_name, mode: row.stop_mode, distanceMeters: row.stop_distance }
       : null,
+    // Note EmploiGo (écran 13) : ses critères sont encore en cours de définition, aucune donnée
+    // n'existe. Toujours null pour l'instant ; l'app cache le bloc tant qu'il n'y a pas de note.
+    rating: null,
   };
 }
 

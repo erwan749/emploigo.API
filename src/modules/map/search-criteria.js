@@ -14,6 +14,8 @@ export const SORTS = Object.freeze(['RELEVANCE', 'DISTANCE', 'NAME']);
 export const MAX_TEXT_LENGTH = 100;
 export const MAX_JOB_LENGTH = 255;
 export const MAX_SIRETS = 200;
+/** Métiers cochés dans les filtres de la carte (US #33). */
+export const MAX_JOBS = 20;
 /** « Accessible en transports » : un arrêt Divia à 300 m au plus. */
 export const TRANSIT_METERS = 300;
 const MIN_RADIUS_KM = 1;
@@ -29,6 +31,17 @@ function list(value) {
     .flatMap((item) => String(item).split(','))
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+/**
+ * Les métiers : paramètre job répété (?job=A&job=B). Pas de séparation par virgules, car un
+ * libellé ROME peut en contenir une.
+ */
+function jobList(value) {
+  const jobs = [...new Set([value ?? []].flat().map((item) => String(item).trim()).filter(Boolean))];
+  if (jobs.length > MAX_JOBS) throw badRequest(`${MAX_JOBS} métiers au plus`);
+  if (jobs.some((job) => job.length > MAX_JOB_LENGTH)) throw badRequest(`job : ${MAX_JOB_LENGTH} caractères au plus`);
+  return jobs;
 }
 
 function enumList(value, allowed, name) {
@@ -95,10 +108,9 @@ export function parseCriteria(req, { withSirets = false } = {}) {
   const sirets = withSirets ? [...new Set(list(q.siret))] : [];
   if (sirets.length > MAX_SIRETS) throw badRequest(`${MAX_SIRETS} SIRET au plus`);
   if (sirets.some((siret) => !SIRET.test(siret))) throw badRequest('SIRET invalide');
-  const job = text(q.job, 'job', MAX_JOB_LENGTH);
   return {
     text: text(q.q, 'q', MAX_TEXT_LENGTH),
-    job: job === '' ? null : job,
+    jobs: jobList(q.job),
     sectors: enumList(q.sector, SECTORS, 'sector'),
     companyTypes: enumList(q.companyType, COMPANY_TYPES, 'companyType'),
     sizes: enumList(q.size, SIZES, 'size'),
@@ -112,7 +124,9 @@ export function parseCriteria(req, { withSirets = false } = {}) {
 export function parsePaging(req, criteria) {
   const sort = single(req.query.sort, 'sort') ?? 'RELEVANCE';
   if (!SORTS.includes(sort)) throw badRequest('sort : RELEVANCE, DISTANCE ou NAME');
-  if (sort === 'DISTANCE' && !criteria.area) throw badRequest('Le tri par distance demande l’en-tête Search-Area');
+  if (sort === 'DISTANCE' && !criteria.area && !criteria.bounds) {
+    throw badRequest('Le tri par distance demande l’en-tête Search-Area ou Search-Bounds');
+  }
   return {
     sort,
     page: integer(req.query.page, 'page', { min: 0, max: 1000, fallback: 0 }),
