@@ -1,12 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../../db.js';
-import { ApiError } from '../../errors.js';
-import { sendMailQuietly, templates } from '../../mail/mailer.js';
 import { authenticate } from '../../middlewares/authenticate.js';
 import { codeLimiter } from '../../middlewares/rate-limit.js';
 import { validateBody } from '../../middlewares/validate.js';
-import { changeOwnPassword, publicAccount, verifyPassword } from '../auth/auth.service.js';
+import { changeOwnPassword, publicAccount, requestAccountDeletion } from '../auth/auth.service.js';
 import { AVATARS } from '../auth/rules.js';
 
 // Le compte du jeune connecté : profil, avatar, mot de passe, export et suppression (RGPD).
@@ -63,16 +61,13 @@ accountRouter.get('/export', async (req, res) => {
 });
 
 /**
- * Droit à l'effacement (RGPD, article 17) : le compte et tout ce qui s'y rattache (carnet,
- * historique, jetons) sont supprimés immédiatement, par les clés étrangères ON DELETE CASCADE.
+ * Droit à l'effacement (RGPD, article 17), en deux temps : la demande ferme toutes les sessions et
+ * le compte, avec tout ce qui s'y rattache (carnet, historique, jetons), est effacé 10 jours plus
+ * tard par la purge. Se reconnecter avant cette date annule la demande.
  * Le mot de passe est redemandé : un téléphone prêté ne doit pas suffire à supprimer un compte.
  */
 accountRouter.delete('/', codeLimiter, validateBody(z.object({ password })), async (req, res) => {
-  if (!(await verifyPassword(req.account.password_hash, req.body.password))) {
-    throw new ApiError(401, 'INVALID_CREDENTIALS', 'Mot de passe incorrect');
-  }
-  await query('DELETE FROM accounts WHERE id = $1', [req.account.id]);
-  await sendMailQuietly(req.account.email, templates.accountDeleted());
-  req.log?.info('Compte supprimé à la demande du jeune');
-  res.status(204).end();
+  const result = await requestAccountDeletion(req.account, req.body);
+  req.log?.info('Suppression du compte demandée par le jeune');
+  res.status(202).json(result);
 });

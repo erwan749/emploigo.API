@@ -29,6 +29,11 @@ export async function sendMail({ to, subject, text }) {
   }
 }
 
+/** Une date en toutes lettres, à l'heure de Dijon : « 24 décembre 2026 ». */
+function formatDate(date) {
+  return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'Europe/Paris' }).format(date);
+}
+
 // Les textes des emails. Ils restent sobres et ne contiennent que le nécessaire.
 export const templates = {
   registrationCode: (code) => ({
@@ -56,11 +61,19 @@ export const templates = {
       'Bonjour,\n\nLe mot de passe de ton compte EmploiGo vient d’être changé et tes autres connexions ont été fermées.\n' +
       'Si ce n’était pas toi, utilise tout de suite « Mot de passe oublié » et préviens ta conseillère ou ton conseiller de la Mission Locale.\n',
   }),
-  accountDeleted: () => ({
-    subject: 'Ton compte EmploiGo est supprimé',
+  accountDeletionRequested: (erasureDate) => ({
+    subject: 'Suppression de ton compte EmploiGo',
     text:
-      'Bonjour,\n\nTon compte EmploiGo et toutes ses données (favoris, démarches, historique) ont été supprimés.\n' +
-      'À bientôt peut-être !\n',
+      'Bonjour,\n\nTu as demandé la suppression de ton compte EmploiGo. Tes connexions ont été fermées.\n' +
+      `Ton compte et toutes ses données (favoris, démarches, historique) seront supprimés définitivement le ${formatDate(erasureDate)}.\n` +
+      'Tu as changé d’avis ? Connecte-toi avant cette date : la suppression sera annulée.\n' +
+      'Si ce n’était pas toi, connecte-toi tout de suite, change ton mot de passe et préviens ta conseillère ou ton conseiller de la Mission Locale.\n',
+  }),
+  accountDeletionCancelled: () => ({
+    subject: 'Suppression de ton compte EmploiGo annulée',
+    text:
+      'Bonjour,\n\nUne connexion à ton compte EmploiGo vient d’avoir lieu : la suppression de ton compte est annulée et tes données sont conservées.\n' +
+      'Si ce n’était pas toi, change ton mot de passe et préviens ta conseillère ou ton conseiller de la Mission Locale.\n',
   }),
 };
 

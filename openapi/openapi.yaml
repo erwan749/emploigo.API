@@ -228,6 +228,10 @@ paths:
       operationId: login
       tags: [Authentification]
       summary: Se connecter avec un email ou un pseudo
+      description: >-
+        Une connexion réussie annule une demande de suppression du compte en cours (voir
+        `DELETE /api/me`) ; un email le confirme. Après la date d'effacement, la connexion est
+        refusée comme pour un compte inconnu.
       security: []
       requestBody:
         required: true
@@ -408,8 +412,11 @@ paths:
     delete:
       operationId: deleteMe
       tags: [Compte]
-      summary: Supprimer son compte et toutes ses données (RGPD, droit à l'effacement)
-      description: Le mot de passe est redemandé. Le carnet, l'historique et les sessions sont supprimés avec le compte.
+      summary: Demander la suppression de son compte et de toutes ses données (RGPD, droit à l'effacement)
+      description: >-
+        Le mot de passe est redemandé. La demande ferme toutes les sessions et un email indique la
+        date d'effacement. Le compte, le carnet et l'historique sont supprimés définitivement
+        10 jours plus tard par la purge planifiée. Se reconnecter avant cette date annule la demande.
       requestBody:
         required: true
         content:
@@ -420,7 +427,18 @@ paths:
               properties:
                 password: { type: string, format: password }
       responses:
-        "204": { description: Compte supprimé }
+        "202":
+          description: Demande enregistrée, sessions fermées
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [erasureScheduledAt]
+                properties:
+                  erasureScheduledAt:
+                    type: string
+                    format: date-time
+                    description: Date de l'effacement définitif (10 jours après la demande)
         "400": { $ref: "#/components/responses/InvalidInput" }
         "401":
           description: Non connecté, ou mot de passe incorrect (`INVALID_CREDENTIALS`)
@@ -429,6 +447,7 @@ paths:
               application/json:
                 { schema: { $ref: "#/components/schemas/Error" } },
             }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /api/me/password:
     put:

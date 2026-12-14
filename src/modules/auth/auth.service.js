@@ -312,11 +312,19 @@ export async function login({ identifier, password }) {
   }
   const valid = await verifyPassword(account?.password_hash, password);
   if (!account || !valid) throw invalidCredentials();
+  // Date d'effacement passée : le compte est déjà perdu, la purge le retirera à son prochain passage.
+  if (account.erasure_scheduled_at && account.erasure_scheduled_at <= new Date()) {
+    throw invalidCredentials();
+  }
 
   await repo.touchLogin(
     account.id,
     needsRehash(account.password_hash) ? await hashPassword(password) : null,
   );
+  // Se reconnecter pendant les 10 jours annule la demande de suppression.
+  if (account.erasure_scheduled_at && (await repo.cancelAccountDeletion(account.id))) {
+    await sendMailQuietly(account.email, templates.accountDeletionCancelled());
+  }
   return transaction((client) => openSession(client, account));
 }
 
@@ -462,6 +470,30 @@ export async function changeOwnPassword(
   });
   await sendMailQuietly(account.email, templates.passwordChanged());
   return session;
+}
+
+// --- Suppression du compte ------------------------------------------------------------------------
+
+/** Délai avant l'effacement définitif : le jeune peut changer d'avis en se reconnectant. */
+export const ERASURE_DELAY_DAYS = 10;
+
+/**
+ * Demande de suppression (RGPD, article 17) : le mot de passe est redemandé, puis la demande est
+ * enregistrée et toutes les sessions sont fermées dans une seule transaction (aucun état partiel).
+ * Le compte et ses données sont effacés par la purge à la date renvoyée.
+ */
+export async function requestAccountDeletion(account, { password }) {
+  if (!(await verifyPassword(account.password_hash, password))) {
+    throw new ApiError(401, "INVALID_CREDENTIALS", "Mot de passe incorrect");
+  }
+  const erasureScheduledAt = await transaction((client) =>
+    repo.requestAccountDeletion(client, account.id, ERASURE_DELAY_DAYS),
+  );
+  await sendMailQuietly(
+    account.email,
+    templates.accountDeletionRequested(erasureScheduledAt),
+  );
+  return { erasureScheduledAt };
 }
 
 export { verifyPassword };
