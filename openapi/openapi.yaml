@@ -536,7 +536,9 @@ paths:
             items: { type: string, pattern: '^[0-9]{14}$' }
         - name: sort
           in: query
-          description: DISTANCE demande l'en-tête Search-Area
+          description: >-
+            DISTANCE demande l'en-tête Search-Area (distance au lieu) ou Search-Bounds (distance au
+            centre de la zone visible : la liste de la carte). distanceMeters n'est rempli qu'avec Search-Area.
           schema: { type: string, enum: [RELEVANCE, DISTANCE, NAME], default: RELEVANCE }
         - name: page
           in: query

@@ -69,6 +69,16 @@ describe('recherche', () => {
     assert.ok(distances.every((d) => d <= 1000));
   });
 
+  it('trie la zone visible par distance à son centre (liste de la carte)', async () => {
+    const res = await get('/api/establishments?sort=DISTANCE&pageSize=50', { 'Search-Bounds': DARCY_ZONE }).expect(200);
+    assert.ok(res.body.items.length > 1);
+    const [lng, lat] = [5.035, 47.324];
+    const d2 = (i) => ((i.longitude - lng) * Math.cos((lat * Math.PI) / 180)) ** 2 + (i.latitude - lat) ** 2;
+    const order = res.body.items.map(d2);
+    assert.deepEqual(order, [...order].sort((a, b) => a - b));
+    assert.ok(res.body.items.every((i) => i.distanceMeters === null));
+  });
+
   it('filtre les établissements proches d’un arrêt Divia', async () => {
     const res = await get('/api/establishments?transit=true&pageSize=50').expect(200);
     assert.ok(res.body.items.every((i) => i.latitude !== null));

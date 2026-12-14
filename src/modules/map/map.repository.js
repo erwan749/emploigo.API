@@ -59,6 +59,16 @@ function distance(params, area) {
   return `ST_Distance(e.location, ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography)`;
 }
 
+/**
+ * Le point d'où se mesure le tri par distance : le lieu de Search-Area, sinon le centre de la zone
+ * visible (Search-Bounds). La liste de la carte montre ainsi d'abord ce qui est au milieu de l'écran.
+ */
+function sortOrigin(criteria) {
+  if (criteria.area) return criteria.area;
+  const { minLng, minLat, maxLng, maxLat } = criteria.bounds;
+  return { longitude: (minLng + maxLng) / 2, latitude: (minLat + maxLat) / 2 };
+}
+
 /** Les clauses WHERE des critères donnés ; un critère vide ne filtre rien. */
 function whereClauses(criteria, params) {
   const where = [`WHERE ${PUBLISHED}`];
@@ -144,7 +154,7 @@ export async function searchEstablishments(criteria, { sort, page, pageSize }) {
   const countParams = params.values.slice();
   const order = {
     RELEVANCE: criteria.text ? `${relevance(SEARCHED, params.named('text', criteria.text))} DESC, ${BY_NAME}` : BY_NAME,
-    DISTANCE: criteria.area ? `${distance(params, criteria.area)}, e.siret` : BY_NAME,
+    DISTANCE: criteria.area || criteria.bounds ? `${distance(params, sortOrigin(criteria))}, e.siret` : BY_NAME,
     NAME: BY_NAME,
   }[sort];
   const distanceColumn = criteria.area ? `round(${distance(params, criteria.area)})::int` : 'NULL::int';
