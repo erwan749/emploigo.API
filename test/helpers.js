@@ -11,7 +11,7 @@ export const app = createApp();
 export const api = () => request(app);
 export { sentMails };
 
-export const PASSWORD = 'Ab1!xyzw';
+export const PASSWORD = 'Ab1!xyzw2026';
 
 /** Base de test vide, migrée, avec le jeu de données fictif. */
 export async function resetDatabase() {
@@ -43,11 +43,13 @@ export function lastCode(email) {
 export async function createYouth(username, email = `${username}@example.org`) {
   const signup = await api()
     .post('/api/auth/signup')
-    .send({ email, username, avatar: 'AVATAR_1', password: PASSWORD, confirmation: PASSWORD, acceptedTerms: true })
+    .send({ email, password: PASSWORD, confirmation: PASSWORD, acceptedTerms: true })
     .expect(202);
+  const { registrationId } = signup.body;
+  await api().post('/api/auth/signup/verify').send({ registrationId, code: lastCode(email) }).expect(200);
   const confirm = await api()
     .post('/api/auth/signup/confirm')
-    .send({ registrationId: signup.body.registrationId, code: lastCode(email) })
+    .send({ registrationId, username, avatar: 'AVATAR_1' })
     .expect(201);
   return confirm.body;
 }

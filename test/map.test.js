@@ -25,7 +25,7 @@ describe('accès à la carte', () => {
     const admin = await createYouth('conseillere');
     await query("UPDATE accounts SET role = 'ADMIN' WHERE username = 'conseillere'");
     // Le rôle est dans le JWT : une nouvelle connexion le reflète.
-    const login = await api().post('/api/auth/login').send({ identifier: 'conseillere', password: 'Ab1!xyzw' }).expect(200);
+    const login = await api().post('/api/auth/login').send({ identifier: 'conseillere', password: 'Ab1!xyzw2026' }).expect(200);
     assert.ok(admin);
     const res = await api().get('/api/establishments').set(bearer(login.body)).expect(403);
     assert.equal(res.body.code, 'FORBIDDEN');

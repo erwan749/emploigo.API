@@ -62,6 +62,15 @@ export const config = Object.freeze({
   // Adresse de la page « nouveau mot de passe » (lien web ou lien profond de l'app Android).
   resetPasswordUrl: read('RESET_PASSWORD_URL', 'emploigo://reinitialiser-mot-de-passe'),
 
+  // Connexion Google : identifiant(s) du client OAuth « Web » (audience des jetons), séparés par
+  // des virgules. Vide = connexion Google désactivée (réponse 503).
+  google: {
+    clientIds: read('GOOGLE_CLIENT_IDS', '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+  },
+
   establishmentImagesDir: read('ESTABLISHMENT_IMAGES_DIR', './data/establishment-images'),
   purgeIntervalMinutes: integer('PURGE_INTERVAL_MINUTES', 60),
 });

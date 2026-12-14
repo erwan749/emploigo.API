@@ -1,9 +1,10 @@
 // Règles de saisie du compte. Elles reprennent celles du projet existant, vérifiées par les mêmes
 // cas partagés (contracts/password-rule-cases.json et contracts/username-rule-cases.json).
 
-export const AVATARS = Object.freeze(['AVATAR_1', 'AVATAR_2', 'AVATAR_3']);
+// Les 8 avatars de l'écran Figma 09 « Choisis ton avatar » (Neo, Max, Sam, Ace, Tao, Lily, Zen, Mika).
+export const AVATARS = Object.freeze(['AVATAR_1', 'AVATAR_2', 'AVATAR_3', 'AVATAR_4', 'AVATAR_5', 'AVATAR_6', 'AVATAR_7', 'AVATAR_8']);
 
-const PASSWORD_MIN = 8;
+const PASSWORD_MIN = 12;
 const PASSWORD_MAX = 128;
 
 /**

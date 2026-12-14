@@ -7,6 +7,7 @@ import { ApiError, badRequest } from '../../errors.js';
 import { logger } from '../../logger.js';
 import { sendMail, sendMailQuietly, templates } from '../../mail/mailer.js';
 import * as repo from './auth.repository.js';
+import { verifyGoogleIdToken } from './google.js';
 import { hashPassword, needsRehash, verifyPassword } from './passwords.js';
 import { normalizeCode, normalizeEmail, normalizeUsername, passwordMissing } from './rules.js';
 import { codeHash, randomCode, randomToken, sameHash, sha256, signAccessToken } from './tokens.js';
@@ -20,7 +21,7 @@ function checkNewPassword(password, confirmation) {
   if (password !== confirmation) throw badRequest('La confirmation ne correspond pas au mot de passe');
   const missing = passwordMissing(password);
   if (missing.length > 0) {
-    throw new ApiError(400, 'WEAK_PASSWORD', 'Mot de passe trop faible : 8 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial', {
+    throw new ApiError(400, 'WEAK_PASSWORD', 'Mot de passe trop faible : 12 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial', {
       details: { missing },
     });
   }
@@ -75,16 +76,21 @@ async function openSession(client, account, familyId = randomUUID()) {
 
 // --- Inscription ------------------------------------------------------------------------------
 
+/*
+ * L'inscription suit les écrans Figma :
+ *   06 signup  : e-mail, mot de passe, CGU → inscription temporaire + code par e-mail ;
+ *   07 verify  : le code prouve que l'adresse est à l'utilisateur ;
+ *   08 confirm : pseudo et avatar → le compte est créé et la session ouverte.
+ */
+
 /**
  * Demande d'inscription. La réponse est la même que l'email ait déjà un compte ou non : on ne
  * révèle pas quelles adresses sont inscrites. Le titulaire d'un compte existant reçoit un email
  * qui l'en informe, et l'inscription créée ne peut jamais aboutir (son code n'est envoyé à personne).
  */
-export async function signup({ email: rawEmail, username: rawUsername, avatar, password, confirmation }) {
+export async function signup({ email: rawEmail, password, confirmation }) {
   const email = checkEmail(rawEmail);
-  const username = checkUsername(rawUsername);
   checkNewPassword(password, confirmation);
-  if (await repo.usernameTaken(username)) throw usernameUnavailable();
 
   const existing = await repo.findAccountByEmail(email);
   const id = randomUUID();
@@ -94,8 +100,6 @@ export async function signup({ email: rawEmail, username: rawUsername, avatar, p
     repo.insertRegistration(client, {
       id,
       email,
-      username,
-      avatar,
       passwordHash,
       // Compte existant : l'empreinte d'un code que personne ne connaît.
       codeHash: codeHash(id, existing ? randomToken() : code),
@@ -124,6 +128,8 @@ export async function resendCode({ registrationId }) {
   const result = await transaction(async (client) => {
     const registration = await repo.lockRegistration(client, registrationId);
     if (!registration || registration.expired) throw noPendingRegistration();
+    // Déjà vérifiée (code juste ou inscription Google) : plus de code à envoyer.
+    if (registration.verified_at) throw new ApiError(409, 'ALREADY_VERIFIED', 'Ton adresse est déjà vérifiée');
     if (registration.resend_wait > 0) {
       throw new ApiError(429, 'MAIL_RECENTLY_SENT', 'Un code vient d’être envoyé, patiente un peu', {
         retryAfter: registration.resend_wait,
@@ -144,13 +150,15 @@ export async function resendCode({ registrationId }) {
 }
 
 /**
- * Validation de l'email par le code : crée le compte et ouvre la session. Un pseudo pris entre-temps
- * donne 409 ; le client peut alors renvoyer le même code avec un autre pseudo.
+ * Écran 07 : vérifie le code. Un code juste marque l'inscription comme vérifiée ; l'utilisateur a
+ * ensuite le reste des 24 heures de l'inscription pour choisir son pseudo et son avatar.
+ * Rappeler la route après un succès renvoie encore un succès (double toucher, réseau qui coupe).
  */
-export async function confirmSignup({ registrationId, code: rawCode, username: newUsername }) {
+export async function verifyCode({ registrationId, code: rawCode }) {
   const outcome = await transaction(async (client) => {
     const registration = await repo.lockRegistration(client, registrationId);
     if (!registration || registration.expired) return { error: noPendingRegistration() };
+    if (registration.verified_at) return { result: { registrationId, verified: true } };
     if (registration.failed_attempts >= MAX_ATTEMPTS_PER_CODE) {
       return { error: new ApiError(410, 'CODE_ATTEMPTS_EXCEEDED', 'Trop d’essais : demande un nouveau code') };
     }
@@ -168,24 +176,94 @@ export async function confirmSignup({ registrationId, code: rawCode, username: n
         }),
       };
     }
+    await repo.markRegistrationVerified(client, registration.id);
+    return { result: { registrationId, verified: true } };
+  });
+  if (outcome.error) throw outcome.error;
+  return outcome.result;
+}
+
+/**
+ * Écran 08 : crée le compte avec le pseudo et l'avatar, et ouvre la session. Il faut que le code
+ * ait été vérifié. Un pseudo déjà pris donne 409 : l'inscription reste ouverte, le client peut
+ * renvoyer un autre pseudo.
+ */
+export async function confirmSignup({ registrationId, username: rawUsername, avatar, acceptedTerms }) {
+  const username = checkUsername(rawUsername);
+  const outcome = await transaction(async (client) => {
+    const registration = await repo.lockRegistration(client, registrationId);
+    if (!registration || registration.expired) return { error: noPendingRegistration() };
+    if (!registration.verified_at) {
+      return { error: new ApiError(403, 'EMAIL_NOT_VERIFIED', 'Saisis d’abord le code reçu par e-mail') };
+    }
+    // Inscription Google : les CGU n'ont pas été vues à l'écran 06, elles sont acceptées ici.
+    if (!registration.terms_accepted_at && acceptedTerms !== true) {
+      return { error: badRequest('Les conditions d’utilisation doivent être acceptées') };
+    }
+    if (registration.google_sub && (await repo.findAccountByGoogleSub(registration.google_sub, client))) {
+      await repo.deleteRegistration(client, registration.id);
+      return { error: new ApiError(409, 'ACCOUNT_ALREADY_EXISTS', 'Un compte existe déjà pour ce compte Google') };
+    }
     if (await repo.findAccountByEmail(registration.email, client)) {
       await repo.deleteRegistration(client, registration.id);
       return { error: new ApiError(409, 'ACCOUNT_ALREADY_EXISTS', 'Un compte existe déjà pour cette adresse') };
     }
-    const username = newUsername === undefined ? registration.username : checkUsername(newUsername);
     if (await repo.usernameTaken(username, client)) return { error: usernameUnavailable() };
 
     const account = await repo.insertAccount(client, {
       email: registration.email,
       username,
-      avatar: registration.avatar,
+      avatar,
       passwordHash: registration.password_hash,
+      googleSub: registration.google_sub,
+      termsAcceptedAt: registration.terms_accepted_at,
     });
     await repo.deleteRegistration(client, registration.id);
     return { session: await openSession(client, account) };
   });
   if (outcome.error) throw outcome.error;
   return outcome.session;
+}
+
+// --- Connexion avec Google ----------------------------------------------------------------------
+
+/**
+ * « Continuer avec Google » (écran 04). Trois cas :
+ *   - compte déjà lié à ce compte Google : connexion (200, une session) ;
+ *   - compte EmploiGo avec la même adresse : Google a vérifié l'adresse, le compte est lié puis
+ *     connecté (200) ; le titulaire reçoit un e-mail qui l'en informe ;
+ *   - aucun compte : inscription déjà vérifiée, il reste l'écran 08 (202, registrationId), puis
+ *     `/signup/confirm` avec pseudo, avatar et acceptedTerms.
+ */
+export async function googleSignIn({ idToken }) {
+  const { sub, email } = await verifyGoogleIdToken(idToken);
+  const outcome = await transaction(async (client) => {
+    const linked = await repo.findAccountByGoogleSub(sub, client);
+    if (linked) return { session: await openSession(client, linked) };
+
+    const sameEmail = await repo.findAccountByEmail(email, client);
+    if (sameEmail) {
+      if (sameEmail.google_sub) {
+        // L'adresse est déjà liée à un AUTRE compte Google : on ne remplace pas le lien.
+        return { error: new ApiError(409, 'GOOGLE_ACCOUNT_MISMATCH', 'Ce compte est lié à un autre compte Google') };
+      }
+      const account = await repo.linkGoogle(client, sameEmail.id, sub);
+      return { session: await openSession(client, account), linkedEmail: account.email };
+    }
+
+    const id = randomUUID();
+    const registration = await repo.insertGoogleRegistration(client, {
+      id,
+      email,
+      googleSub: sub,
+      // Pas de code pour une inscription Google : l'empreinte d'un code que personne ne connaît.
+      codeHash: codeHash(id, randomToken()),
+    });
+    return { registration: { registrationId: registration.id, email, profileRequired: true } };
+  });
+  if (outcome.error) throw outcome.error;
+  if (outcome.linkedEmail) await sendMailQuietly(outcome.linkedEmail, templates.googleLinked());
+  return outcome.registration ? { status: 202, body: outcome.registration } : { status: 200, body: outcome.session };
 }
 
 // --- Connexion, jetons, déconnexion --------------------------------------------------------------

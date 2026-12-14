@@ -6,8 +6,6 @@ import { PASSWORD, api, bearer, closeDatabase, createYouth, lastCode, resetDatab
 
 const signupBody = (overrides = {}) => ({
   email: 'camille@example.org',
-  username: 'Camille',
-  avatar: 'AVATAR_3',
   password: PASSWORD,
   confirmation: PASSWORD,
   acceptedTerms: true,
@@ -29,16 +27,25 @@ describe('inscription', () => {
   });
 
   it('refuse un code faux, compte les essais, puis valide le bon code', async () => {
-    const { body } = await api().post('/api/auth/signup').send(signupBody({ email: 'sam@example.org', username: 'sam' })).expect(202);
-    const wrong = await api().post('/api/auth/signup/confirm').send({ registrationId: body.registrationId, code: '000000' });
+    const { body } = await api().post('/api/auth/signup').send(signupBody({ email: 'sam@example.org' })).expect(202);
+    const { registrationId } = body;
+    const wrong = await api().post('/api/auth/signup/verify').send({ registrationId, code: '000000' });
     // Il y a une chance sur un million que 000000 soit le bon code.
     if (wrong.status === 400) {
       assert.equal(wrong.body.code, 'INVALID_CODE');
       assert.equal(wrong.body.details.remainingAttempts, 4);
     }
+    // Pas de compte tant que le code n'est pas vérifié.
+    const early = await api().post('/api/auth/signup/confirm').send({ registrationId, username: 'sam', avatar: 'AVATAR_3' }).expect(403);
+    assert.equal(early.body.code, 'EMAIL_NOT_VERIFIED');
+    const code = lastCode('sam@example.org').replace(/(\d{3})/, '$1 ');
+    const verified = await api().post('/api/auth/signup/verify').send({ registrationId, code }).expect(200);
+    assert.equal(verified.body.verified, true);
+    // Deuxième envoi du même code (double toucher) : toujours un succès.
+    await api().post('/api/auth/signup/verify').send({ registrationId, code }).expect(200);
     const ok = await api()
       .post('/api/auth/signup/confirm')
-      .send({ registrationId: body.registrationId, code: lastCode('sam@example.org').replace(/(\d{3})/, '$1 ') })
+      .send({ registrationId, username: 'sam', avatar: 'AVATAR_3' })
       .expect(201);
     assert.equal(ok.body.tokenType, 'Bearer');
     assert.equal(ok.body.account.username, 'sam');
@@ -48,22 +55,22 @@ describe('inscription', () => {
     assert.equal(claims.role, 'JEUNE');
     assert.equal(claims.email, undefined, 'aucune donnée personnelle dans le JWT');
     // L'inscription est consommée.
-    await api().post('/api/auth/signup/confirm').send({ registrationId: body.registrationId, code: '123456' }).expect(410);
+    await api().post('/api/auth/signup/confirm').send({ registrationId, username: 'sam2', avatar: 'AVATAR_3' }).expect(410);
   });
 
   it('bloque le code après 5 essais ratés', async () => {
-    const { body } = await api().post('/api/auth/signup').send(signupBody({ email: 'max@example.org', username: 'max' })).expect(202);
+    const { body } = await api().post('/api/auth/signup').send(signupBody({ email: 'max@example.org' })).expect(202);
     const good = lastCode('max@example.org');
     const bad = good === '111111' ? '222222' : '111111';
     for (let i = 0; i < 5; i += 1) {
-      await api().post('/api/auth/signup/confirm').send({ registrationId: body.registrationId, code: bad }).expect(400);
+      await api().post('/api/auth/signup/verify').send({ registrationId: body.registrationId, code: bad }).expect(400);
     }
-    const blocked = await api().post('/api/auth/signup/confirm').send({ registrationId: body.registrationId, code: good }).expect(410);
+    const blocked = await api().post('/api/auth/signup/verify').send({ registrationId: body.registrationId, code: good }).expect(410);
     assert.equal(blocked.body.code, 'CODE_ATTEMPTS_EXCEEDED');
   });
 
   it("limite le renvoi d'un code à un par minute", async () => {
-    const { body } = await api().post('/api/auth/signup').send(signupBody({ email: 'noa@example.org', username: 'noa' })).expect(202);
+    const { body } = await api().post('/api/auth/signup').send(signupBody({ email: 'noa@example.org' })).expect(202);
     const res = await api().post('/api/auth/signup/resend').send({ registrationId: body.registrationId }).expect(429);
     assert.equal(res.body.code, 'MAIL_RECENTLY_SENT');
     assert.ok(Number(res.headers['retry-after']) > 0);
@@ -72,26 +79,42 @@ describe('inscription', () => {
   it("ne révèle pas qu'une adresse a déjà un compte", async () => {
     await createYouth('ines');
     sentMails.length = 0;
-    const res = await api().post('/api/auth/signup').send(signupBody({ email: 'INES@example.org', username: 'autre_ines' })).expect(202);
+    const res = await api().post('/api/auth/signup').send(signupBody({ email: 'INES@example.org' })).expect(202);
     assert.ok(res.body.registrationId);
     assert.equal(lastCode('ines@example.org'), null, 'aucun code envoyé');
     assert.match(sentMails.at(-1).text, /tu en as déjà un/);
   });
 
-  it('vérifie le pseudo, le mot de passe et les conditions', async () => {
-    const taken = await api().post('/api/auth/signup').send(signupBody({ email: 'x1@example.org', username: 'INES' })).expect(409);
-    assert.equal(taken.body.code, 'USERNAME_UNAVAILABLE');
-    const invalid = await api().post('/api/auth/signup').send(signupBody({ email: 'x2@example.org', username: 'léa' })).expect(422);
-    assert.equal(invalid.body.code, 'INVALID_USERNAME');
+  it('vérifie le mot de passe et les conditions (écran 06)', async () => {
     const weak = await api()
       .post('/api/auth/signup')
-      .send(signupBody({ email: 'x3@example.org', username: 'x3', password: 'abcdefgh', confirmation: 'abcdefgh' }))
+      .send(signupBody({ email: 'x3@example.org', password: 'abcdefghijkl', confirmation: 'abcdefghijkl' }))
       .expect(400);
     assert.equal(weak.body.code, 'WEAK_PASSWORD');
     assert.deepEqual(weak.body.details.missing, ['uppercase', 'digit', 'special']);
-    await api().post('/api/auth/signup').send(signupBody({ email: 'x4@example.org', username: 'x4', confirmation: 'Autre1!x' })).expect(400);
-    await api().post('/api/auth/signup').send(signupBody({ email: 'x5@example.org', username: 'x5', acceptedTerms: false })).expect(400);
-    await api().post('/api/auth/signup').send(signupBody({ email: 'x6@example.org', username: 'x6', avatar: 'AVATAR_9' })).expect(400);
+    const short = await api()
+      .post('/api/auth/signup')
+      .send(signupBody({ email: 'x7@example.org', password: 'Ab1!xyzwxyz', confirmation: 'Ab1!xyzwxyz' }))
+      .expect(400);
+    assert.deepEqual(short.body.details.missing, ['length']);
+    await api().post('/api/auth/signup').send(signupBody({ email: 'x4@example.org', confirmation: 'Autre1!xautre' })).expect(400);
+    await api().post('/api/auth/signup').send(signupBody({ email: 'x5@example.org', acceptedTerms: false })).expect(400);
+  });
+
+  it("vérifie le pseudo et l'avatar (écran 08) sans perdre l'inscription", async () => {
+    const { body } = await api().post('/api/auth/signup').send(signupBody({ email: 'lea@example.org' })).expect(202);
+    const { registrationId } = body;
+    await api().post('/api/auth/signup/verify').send({ registrationId, code: lastCode('lea@example.org') }).expect(200);
+    const taken = await api().post('/api/auth/signup/confirm').send({ registrationId, username: 'INES', avatar: 'AVATAR_2' }).expect(409);
+    assert.equal(taken.body.code, 'USERNAME_UNAVAILABLE');
+    const invalid = await api().post('/api/auth/signup/confirm').send({ registrationId, username: 'léa', avatar: 'AVATAR_2' }).expect(422);
+    assert.equal(invalid.body.code, 'INVALID_USERNAME');
+    await api().post('/api/auth/signup/confirm').send({ registrationId, username: 'lea', avatar: 'AVATAR_9' }).expect(400);
+    // Les 8 avatars de Figma sont acceptés.
+    const ok = await api().post('/api/auth/signup/confirm').send({ registrationId, username: 'lea', avatar: 'AVATAR_8' }).expect(201);
+    assert.equal(ok.body.account.avatar, 'AVATAR_8');
+    const { rows } = await query('SELECT terms_accepted_at FROM accounts WHERE username = $1', ['lea']);
+    assert.ok(rows[0].terms_accepted_at, 'date d’acceptation des CGU reprise de l’écran 06');
   });
 });
 
@@ -184,12 +207,12 @@ describe('compte', () => {
     await api()
       .put('/api/me/password')
       .set(bearer(youth))
-      .send({ currentPassword: 'Faux1!faux', password: 'Change3!mdp', confirmation: 'Change3!mdp' })
+      .send({ currentPassword: 'Faux1!faux', password: 'Change3!mdp2', confirmation: 'Change3!mdp2' })
       .expect(401);
     const session = await api()
       .put('/api/me/password')
       .set(bearer(youth))
-      .send({ currentPassword: PASSWORD, password: 'Change3!mdp', confirmation: 'Change3!mdp' })
+      .send({ currentPassword: PASSWORD, password: 'Change3!mdp2', confirmation: 'Change3!mdp2' })
       .expect(200);
     await api().get('/api/me').set(bearer(youth)).expect(401);
     await api().get('/api/me').set(bearer(session.body)).expect(200);

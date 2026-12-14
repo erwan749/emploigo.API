@@ -10,7 +10,7 @@ Elle reprend le modèle de données et la logique de recherche du backend Java/S
 | Mots de passe hachés | Argon2id (`src/modules/auth/passwords.js`) |
 | Jetons JWT | JWT d'accès de 15 min + jeton de rafraîchissement avec rotation (`src/modules/auth/tokens.js`) |
 | Validation de l'e-mail | Code à 6 chiffres envoyé par e-mail, compte créé seulement après validation |
-| Compte : e-mail, pseudo, avatar (3 choix) | `POST /api/auth/signup`, `GET /api/avatars` |
+| Compte : e-mail, pseudo, avatar (8 choix) | `POST /api/auth/signup`, `/signup/verify`, `/signup/confirm`, `GET /api/avatars` |
 | Connexion, mot de passe oublié, suppression du compte | `/api/auth/login`, `/api/auth/password/*`, `DELETE /api/me` |
 | Carte, filtres combinables par secteur et par métier | `/api/establishments`, `/api/establishments/points` |
 | Fiche entreprise : nom, adresse, secteur, métiers | `GET /api/establishments/{siret}` |
@@ -76,18 +76,19 @@ openapi/openapi.yaml     contrat de l'API
 
 ## Utiliser l'API depuis l'app Android
 
-1. **Inscription** : `POST /api/auth/signup` → `{ registrationId }`. Le jeune reçoit un code par e-mail.
-2. **Validation** : `POST /api/auth/signup/confirm { registrationId, code }` → une session.
-3. **Connexion** : `POST /api/auth/login { identifier, password }` (e-mail ou pseudo) → une session.
-4. Une session contient `accessToken` (JWT, 15 min) et `refreshToken` (30 jours). Envoyer `Authorization: Bearer <accessToken>` sur chaque appel. Garder le `refreshToken` dans un stockage chiffré.
-5. Sur `401 TOKEN_EXPIRED` : `POST /api/auth/refresh { refreshToken }` → nouvelle paire. L'ancien jeton ne sert plus (le réutiliser ferme la session : protection contre le vol).
-6. **Position** : seulement si le jeune l'accepte, dans l'en-tête `Search-Area: longitude,latitude,rayonKm` (ex. `5.0415,47.3220,2`), jamais dans l'URL. La zone visible de la carte passe de la même façon dans l'en-tête Search-Bounds: minLng,minLat,maxLng,maxLat (ex. 5.0250,47.3200,5.0450,47.3280).
+1. **Inscription (écran 06)** : `POST /api/auth/signup { email, password, confirmation, acceptedTerms }` → `{ registrationId }`. Le jeune reçoit un code par e-mail.
+2. **Code (écran 07)** : `POST /api/auth/signup/verify { registrationId, code }` → `{ verified: true }`.
+3. **Profil (écran 08)** : `POST /api/auth/signup/confirm { registrationId, username, avatar }` → compte créé, une session.
+4. **Connexion** : `POST /api/auth/login { identifier, password }` (e-mail ou pseudo) → une session.
+5. Une session contient `accessToken` (JWT, 15 min) et `refreshToken` (30 jours). Envoyer `Authorization: Bearer <accessToken>` sur chaque appel. Garder le `refreshToken` dans un stockage chiffré.
+6. Sur `401 TOKEN_EXPIRED` : `POST /api/auth/refresh { refreshToken }` → nouvelle paire. L'ancien jeton ne sert plus (le réutiliser ferme la session : protection contre le vol).
+7. **Position** : seulement si le jeune l'accepte, dans l'en-tête `Search-Area: longitude,latitude,rayonKm` (ex. `5.0415,47.3220,2`), jamais dans l'URL. La zone visible de la carte passe de la même façon dans l'en-tête Search-Bounds: minLng,minLat,maxLng,maxLat (ex. 5.0250,47.3200,5.0450,47.3280).
 
 Les `operationId` de l'OpenAPI permettent de générer un client Kotlin (OpenAPI Generator). `DELETE /api/me` attend un corps JSON (`{ "password": "..." }`) : avec Retrofit, utiliser `@HTTP(method = "DELETE", hasBody = true)` ; Ktor l'accepte directement.
 
 ## Sécurité et RGPD
 
-- **Mots de passe** : Argon2id (paramètres minimum OWASP). Règle : 8 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial. Comparaison à temps constant, même quand le compte n'existe pas.
+- **Mots de passe** : Argon2id (paramètres minimum OWASP). Règle : 12 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial. Comparaison à temps constant, même quand le compte n'existe pas.
 - **JWT** : HS256 imposé (pas de `alg: none`), émetteur et audience vérifiés, aucune donnée personnelle dedans. Le compte est relu à chaque requête : changer de mot de passe ou supprimer le compte coupe l'accès tout de suite.
 - **Pas d'énumération des comptes** : l'inscription et le mot de passe oublié répondent pareil, que l'adresse ait un compte ou non.
 - **Codes et liens** : seule leur empreinte est stockée (HMAC / SHA-256). 5 essais par code, inscription supprimée après 15 échecs, renvoi au plus 1 fois par minute, lien de réinitialisation valable 30 min et une seule fois.
@@ -134,5 +135,5 @@ npm run import:sirene -- --min-score=0.8   # seuil du géocodage (0,7 par défau
 ## Limites connues et suites possibles
 
 - Les limites de débit sont gardées en mémoire : avec plusieurs conteneurs, brancher un magasin partagé (Redis) dans `src/middlewares/rate-limit.js`.
-- Les identifiants d'avatar (`AVATAR_1` à `AVATAR_3`) sont à aligner sur les noms retenus dans les maquettes Figma.
+- Les avatars `AVATAR_1` à `AVATAR_8` suivent l'ordre de l'écran Figma 09 : Neo, Max, Sam, Ace, Tao, Lily, Zen, Mika.
 - Le worker d'import reste à porter en Node.js si l'équipe veut un seul langage côté serveur.

@@ -50,6 +50,13 @@ export const templates = {
       `Bonjour,\n\nPour choisir un nouveau mot de passe, ouvre ce lien (valable 30 minutes, une seule fois) :\n${link}\n\n` +
       'Si tu n’as rien demandé, ignore ce message : ton mot de passe ne change pas.\n',
   }),
+  googleLinked: () => ({
+    subject: 'Ton compte EmploiGo est lié à Google',
+    text:
+      'Bonjour,\n\nTu viens de te connecter à EmploiGo avec Google : ton compte est maintenant lié à ce compte Google.\n' +
+      'Ton mot de passe EmploiGo fonctionne toujours.\n' +
+      'Si ce n’était pas toi, change ton mot de passe Google et préviens ta conseillère ou ton conseiller de la Mission Locale.\n',
+  }),
   passwordChanged: () => ({
     subject: 'Ton mot de passe EmploiGo a changé',
     text:
