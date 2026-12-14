@@ -112,7 +112,24 @@ Les `operationId` de l'OpenAPI permettent de générer un client Kotlin (OpenAPI
 - **Connexion Google** : non reprise (hors périmètre du MVP).
 - **Nouveau** : avatar, carnet de démarches, historique, export et suppression du compte.
 - **Repris à l'identique** : schéma et référentiels (communes, secteurs, NAF, ROME, correspondances métiers ↔ activités), recherche tolérante aux fautes, tri par distance, suggestions « Quoi ? » et « Où ? », mise en forme des noms.
-- **Import des données** (SIRENE, BAN, GTFS Divia) : c'est le rôle du *worker*, pas de l'API. L'API lit les tables qu'il remplit ; en développement, `npm run seed:dev` les remplit avec des données fictives.
+- **Import des données** (BAN, GTFS Divia) : c'est le rôle du *worker*, pas de l'API. L'API lit les tables qu'il remplit ; en développement, `npm run seed:dev` les remplit avec des données fictives. L'import **SIRENE** est porté en Node.js (ci-dessous).
+
+## Import des entreprises (SIRENE)
+
+```sh
+npm run import:sirene                      # télécharge puis importe (≈ 9 000 établissements, 1 min)
+npm run import:sirene -- --dry-run         # tout sauf l'écriture en base
+npm run import:sirene -- --save=dump.json  # garde l'export téléchargé
+npm run import:sirene -- --file=dump.json  # rejoue un export sans réseau
+npm run import:sirene -- --min-score=0.8   # seuil du géocodage (0,7 par défaut, ou SIRENE_MIN_SCORE)
+```
+
+- **Source** : copie Opendatasoft du stock SIRENE de l'INSEE (Licence Ouverte 2.0, mise à jour mensuelle), qui contient déjà la géolocalisation calculée par l'INSEE. Filtre : les 23 communes de `reference.communes`, établissements actifs, employeurs et diffusibles.
+- **Géocodage** : seulement pour les adresses sans coordonnées, par la Géoplateforme IGN (`data.geopf.fr/geocodage`, l'ancienne `api-adresse.data.gouv.fr` est fermée), en un seul envoi CSV. Un résultat sous le seuil, introuvable ou dans une autre commune est rejeté. Les coordonnées déjà calculées pour la même adresse sont réutilisées : une adresse n'est géocodée qu'une fois.
+- **Rejets** : `logs/sirene-import-<date>.csv` (SIRET, raison, score, adresse envoyée, résultat proposé). Un établissement sans position fiable est gardé mais caché (`INCOMPLETE`) : ni sur la carte ni dans la liste.
+- **Relançable** : écriture par SIRET (`ON CONFLICT`), sans doublon. Les établissements disparus de la source sont notés `NOT_FOUND`, sauf si la source paraît incomplète (moins de la moitié des établissements publiés). Les colonnes éditoriales (`visible`, `description`, `image_file`, `jobs_url`) et les SIRET fictifs `999…` ne sont jamais touchés.
+- **RGPD** : un entrepreneur individuel sans enseigne n'est pas importé (son nom serait celui d'une personne) ; les établissements en diffusion partielle ne sont jamais téléchargés.
+- Premier import (6 décembre 2026) : 8 933 lus, 8 541 importés, 8 257 publiés ; 390 sans enseigne, 23 adresses non géocodées (voies sans numéro, ex. « ZONE MILITAIRE »), 2 incomplets. Les syndicats de copropriété (9110) et les SCI (6540) sont importés mais cachés : ils emploient sans recruter de jeunes.
 
 ## Limites connues et suites possibles
 

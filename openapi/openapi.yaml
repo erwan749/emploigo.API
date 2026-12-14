@@ -458,8 +458,20 @@ paths:
     get:
       operationId: listEstablishmentPoints
       tags: [Carte]
-      summary: Placer sur la carte les établissements d'une recherche
-      description: Mêmes filtres que la liste ; seuls les établissements localisés sont renvoyés.
+      summary: Placer sur la carte les établissements de la zone visible
+      description: |
+        Les points de la carte : SIRET, position et secteur, rien de plus (le nom est demandé à part,
+        seulement quand il y a la place de l'afficher). Mêmes filtres que la liste.
+
+        - L'application envoie la **zone visible** dans l'en-tête `Search-Bounds`
+          (`minLng,minLat,maxLng,maxLat`), jamais la position du jeune.
+        - Seuls les établissements publiés **et localisés** sont renvoyés : un établissement dont
+          l'adresse n'a pas pu être géocodée à l'import n'apparaît pas.
+        - Une zone sans établissement répond `200` avec `items: []` : ce n'est pas une erreur.
+        - 20 000 points au plus, triés par SIRET. Le regroupement en clusters est fait par
+          l'application.
+        - Les coordonnées viennent de l'import SIRENE (géolocalisation INSEE, à défaut Géoplateforme
+          IGN) : l'application n'appelle jamais de géocodeur.
       parameters:
         - { $ref: '#/components/parameters/Text' }
         - { $ref: '#/components/parameters/Job' }
@@ -471,7 +483,7 @@ paths:
         - { $ref: '#/components/parameters/SearchBounds' }
       responses:
         '200':
-          description: Points
+          description: Points de la zone (liste vide si la zone n'a aucun établissement)
           content:
             application/json:
               schema:
@@ -480,10 +492,33 @@ paths:
                 properties:
                   items:
                     type: array
+                    maxItems: 20000
                     items: { $ref: '#/components/schemas/EstablishmentPoint' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
+              examples:
+                zoneRemplie:
+                  summary: Centre de Dijon
+                  value:
+                    items:
+                      - { siret: '32305708300806', longitude: 5.098015, latitude: 47.310967, sector: RETAIL }
+                      - { siret: '99900000300013', longitude: 5.041, latitude: 47.327, sector: IT_DIGITAL }
+                zoneVide:
+                  summary: Zone sans établissement (pas une erreur)
+                  value:
+                    items: []
+        '400':
+          description: |
+            `INVALID_INPUT` : en-tête `Search-Bounds` illisible (« Zone visible illisible ») ou hors
+            limites (« Zone visible hors limites » : longitude hors ±180, latitude hors ±90, ou
+            minimum ≥ maximum), ou filtre inconnu.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: INVALID_INPUT, message: Zone visible hors limites }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   /api/establishments/suggestions:
     get:
@@ -794,10 +829,16 @@ components:
       name: Search-Bounds
       in: header
       description: |
-        Zone visible de la carte « minLng,minLat,maxLng,maxLat » (WGS 84), par exemple
-        `5.0250,47.3200,5.0450,47.3280`. Ne renvoie que les établissements situés dans ce
-        rectangle. Elle passe dans un en-tête, jamais dans l'URL, et n'est pas conservée.
-      schema: { type: string }
+        Zone visible de la carte « minLng,minLat,maxLng,maxLat » (ouest, sud, est, nord ; WGS 84),
+        par exemple `5.0250,47.3200,5.0450,47.3280`. Ne renvoie que les établissements situés dans
+        ce rectangle. Nombres décimaux à 10 décimales au plus, sans notation scientifique ;
+        longitudes entre -180 et 180, latitudes entre -90 et 90, minimum < maximum.
+        Elle passe dans un en-tête, jamais dans l'URL : elle n'est ni conservée ni journalisée
+        (l'en-tête est masqué dans les journaux), car la zone regardée peut révéler où est le jeune.
+      schema:
+        type: string
+        pattern: '^-?\d{1,3}(\.\d{1,10})?,-?\d{1,2}(\.\d{1,10})?,-?\d{1,3}(\.\d{1,10})?,-?\d{1,2}(\.\d{1,10})?$'
+      example: '5.0250,47.3200,5.0450,47.3280'
 
   responses:
     InvalidInput:
@@ -817,6 +858,9 @@ components:
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Unavailable:
       description: Email non envoyé ou base indisponible (`UNAVAILABLE`)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    InternalError:
+      description: Erreur inattendue (`INTERNAL_ERROR`) ; le détail reste dans les journaux du serveur
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     LogbookEntry:
       description: État dans le carnet
