@@ -2,7 +2,7 @@
 import { query } from "../../db.js";
 
 const ACCOUNT_COLUMNS = `id, public_id, email, username, avatar, password_hash, role,
-  credential_version, created_at, last_login_at`;
+  credential_version, created_at, last_login_at, erasure_scheduled_at`;
 
 export async function findAccountByEmail(email, client) {
   const { rows } = await query(
@@ -85,6 +85,39 @@ export async function changePassword(client, accountId, passwordHash) {
     client,
   );
   return rows[0];
+}
+
+// --- Suppression du compte en deux temps ----------------------------------------------------------
+
+/**
+ * Demande de suppression : l'effacement est prévu dans `days` jours. La version augmente et les
+ * jetons de rafraîchissement sont révoqués : toutes les sessions tombent tout de suite.
+ */
+export async function requestAccountDeletion(client, accountId, days) {
+  const { rows } = await query(
+    `UPDATE accounts SET deletion_requested_at = now(),
+      erasure_scheduled_at = now() + make_interval(days => $2),
+      credential_version = credential_version + 1
+    WHERE id = $1 RETURNING erasure_scheduled_at`,
+    [accountId, days],
+    client,
+  );
+  await query(
+    "UPDATE refresh_tokens SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL",
+    [accountId],
+    client,
+  );
+  return rows[0].erasure_scheduled_at;
+}
+
+/** Annule une demande de suppression en cours. Renvoie true si une demande a été annulée. */
+export async function cancelAccountDeletion(accountId) {
+  const { rowCount } = await query(
+    `UPDATE accounts SET deletion_requested_at = NULL, erasure_scheduled_at = NULL
+     WHERE id = $1 AND erasure_scheduled_at > now()`,
+    [accountId],
+  );
+  return rowCount > 0;
 }
 
 // --- Blocage du changement de mot de passe -------------------------------------------------------
@@ -280,9 +313,15 @@ export async function purgeExpired() {
   const resets = await query(
     "DELETE FROM password_resets WHERE expires_at < now() - interval '1 day' OR used_at IS NOT NULL",
   );
+  // Effacement définitif des comptes dont la date est passée : le carnet, l'historique et les
+  // jetons partent avec eux (clés étrangères ON DELETE CASCADE).
+  const accounts = await query(
+    "DELETE FROM accounts WHERE erasure_scheduled_at <= now()",
+  );
   return {
     registrations: registrations.rowCount,
     refreshTokens: tokens.rowCount,
     passwordResets: resets.rowCount,
+    erasedAccounts: accounts.rowCount,
   };
 }
