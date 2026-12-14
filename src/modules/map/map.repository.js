@@ -3,6 +3,7 @@
 import { query } from '../../db.js';
 import { establishmentName, displayName } from './display-name.js';
 import { TRANSIT_METERS } from './search-criteria.js';
+import { headcountLabel } from './headcount.js';
 
 export const TABLES = `
   FROM establishments e
@@ -217,12 +218,16 @@ export async function findDetail(siret) {
     jobsUrl: row.jobs_url,
     jobs: jobs.get(`${row.activity_nomenclature}|${row.activity_code}`) ?? [],
     headcountRange: row.headcount_range,
+    headcount: headcountLabel(row.headcount_range),
     companyCategory: row.company_category,
     companyCreationYear: row.creation_year,
     ess: row.ess,
     nearestStop: row.stop_name
       ? { name: row.stop_name, mode: row.stop_mode, distanceMeters: row.stop_distance }
       : null,
+    // Note EmploiGo (écran 13) : ses critères sont encore en cours de définition, aucune donnée
+    // n'existe. Toujours null pour l'instant ; l'app cache le bloc tant qu'il n'y a pas de note.
+    rating: null,
   };
 }
 

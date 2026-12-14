@@ -127,6 +127,15 @@ describe('fiche entreprise', () => {
     assert.equal(res.body.address, '20 Boulevard de la Tremouille');
     assert.equal(res.body.nearestStop.name, 'République');
     assert.equal(res.body.logbook.favorite, false);
+    assert.equal(res.body.headcount, '20 à 49 salariés');
+    assert.equal(res.body.rating, null);
+  });
+
+  it('renvoie null, jamais une chaîne vide, pour une information absente', async () => {
+    const res = await get('/api/establishments/99900000200012').expect(200);
+    assert.equal(res.body.description, null);
+    assert.equal(res.body.jobsUrl, null);
+    assert.equal(res.body.imageUrl, null);
   });
 
   it('répond 404 pour un établissement masqué ou inconnu, 400 pour un SIRET invalide', async () => {
