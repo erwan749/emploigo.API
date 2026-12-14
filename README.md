@@ -19,32 +19,90 @@ Elle reprend le modèle de données et la logique de recherche du backend Java/S
 | Géolocalisation volontaire, jamais conservée | En-têtes `Search-Area` et `Search-Bounds`, ni stockés ni journalisés |
 | Conteneuriser l'API et la base (OPS) | `Dockerfile`, `compose.yml` |
 
-## Démarrer en local
+## Lancer l'API en local
 
-Prérequis : Node.js 22 ou plus (24 conseillé, comme le dépôt d'origine) et Docker.
+Prérequis : **Node.js 22 ou plus** (24 conseillé), **Docker Desktop** démarré, et Git. Les commandes ci-dessous se tapent dans PowerShell, à la racine du dépôt (`emploiGo.API`).
 
-```sh
-npm ci
-cp .env.example .env          # puis remplacer JWT_SECRET par un vrai secret
-docker compose up -d postgres # PostgreSQL 18 + PostGIS
-npm run migrate               # crée les tables et charge les référentiels NAF / ROME
-npm run seed:dev              # charge des entreprises FICTIVES pour développer
-npm run dev                   # http://localhost:3000/api/docs
+### Première fois
+
+```powershell
+npm ci                                  # installe les dépendances (dont argon2, jose)
+Copy-Item .env.example .env             # puis ouvrir .env et remplir JWT_SECRET (voir plus bas)
+docker compose up -d postgres           # PostgreSQL 18 + PostGIS sur localhost:5432
+npm run migrate                         # crée les tables et charge les référentiels NAF / ROME
+npm run seed:dev                        # quelques entreprises FICTIVES (SIRET en 999…)
+npm run import:sirene                   # facultatif : les vraies entreprises de Dijon (~1 min)
+npm run dev                             # démarre l'API sur http://localhost:3000
 ```
 
-Générer un secret JWT : `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`
+Générer `JWT_SECRET` (32 caractères au moins) et le coller dans `.env` :
 
-En développement (`MAIL_MODE=log`), les e-mails ne partent pas : le code de confirmation s'affiche dans la console.
+```powershell
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+```
+
+### Les fois suivantes
+
+```powershell
+docker compose up -d postgres   # si Docker a été redémarré
+npm run migrate                 # seulement après un git pull qui ajoute une migration (sans risque sinon)
+npm run dev
+```
+
+`npm run dev` relance l'API à chaque fichier modifié. Après une erreur de syntaxe, elle attend la prochaine modification : enregistrer un fichier (ou relancer la commande) suffit. `Ctrl+C` l'arrête.
+
+### Vérifier que ça marche
+
+- http://localhost:3000/api/ping : répond si l'API et la base sont joignables ;
+- http://localhost:3000/api/docs : interface Swagger, pour essayer toutes les routes.
+
+En développement (`MAIL_MODE=log`), aucun e-mail ne part : **le code d'inscription à 6 chiffres s'affiche dans la console** de `npm run dev`.
+
+### Connexion Google (facultatif)
+
+Mettre dans `.env` l'identifiant du client OAuth « Web » de Google Cloud : `GOOGLE_CLIENT_IDS=xxx.apps.googleusercontent.com`. C'est le même que `GOOGLE_WEB_CLIENT_ID` dans le `local.properties` de l'app. Sans lui, « Continuer avec Google » répond `503 GOOGLE_NOT_CONFIGURED` ; tout le reste fonctionne.
+
+### Depuis le téléphone (app Android)
+
+Le téléphone ne voit pas le `localhost` du PC : il faut exposer le port 3000 par un tunnel (*dev tunnel* de VS Code / Visual Studio : onglet **Ports**, transférer le port 3000, visibilité **Public**). Mettre l'adresse obtenue dans le `local.properties` de l'app :
+
+```properties
+API_BASE_URL=https://xxxx-3000.euw.devtunnels.ms
+```
+
+puis recompiler l'app.
+
+### Problèmes fréquents
+
+| Symptôme | Cause et solution |
+| --- | --- |
+| `ECONNREFUSED 127.0.0.1:5432` | La base ne tourne pas : lancer Docker Desktop puis `docker compose up -d postgres`. |
+| `Cannot find package 'jose'` (ou autre) | Dépendances pas à jour après un `git pull` : `npm ci`. |
+| L'API refuse de démarrer à cause de `JWT_SECRET` | Secret absent ou trop court dans `.env` (32 caractères au moins). |
+| `database "…" does not exist` | Le conteneur a été recréé sans la base : la créer (`docker exec <conteneur> psql -U emploigo -d postgres -c "CREATE DATABASE <nom> TEMPLATE template_postgis"`), puis `npm run migrate`, `npm run seed:dev`, `npm run import:sirene`. |
+| `relation "…" does not exist` | Migrations pas appliquées : `npm run migrate`. |
+| La base est vide après avoir recréé le conteneur | Refaire `npm run migrate`, `npm run seed:dev`, `npm run import:sirene`. |
+| `EADDRINUSE :3000` | Une autre API tourne déjà : la fermer, ou changer `PORT` dans `.env`. |
+
+### Tout lancer dans Docker (sans Node sur le PC)
+
+```powershell
+docker compose up -d --build
+docker compose run --rm api node scripts/migrate.js
+docker compose run --rm -e NODE_ENV=development api node scripts/seed-dev.js
+```
+
+`JWT_SECRET` doit alors être défini dans `.env` (lu par `compose.yml`).
 
 ### Tests
 
-Les tests d'intégration tournent contre une vraie base PostGIS (ils la vident). Créer une base `emploigo_test`, adapter `DATABASE_URL` dans `.env.test`, puis :
+Les tests d'intégration tournent contre une vraie base PostGIS, **qu'ils vident** : jamais sur la base de développement. Créer une base de test à part, mettre son adresse dans `DATABASE_URL` de `.env.test` (et `GOOGLE_CLIENT_IDS=test-client.apps.googleusercontent.com` pour les tests Google), puis :
 
-```sh
+```powershell
 npm test
 ```
 
-95 tests : le parcours complet d'inscription, la connexion, la rotation des jetons, le mot de passe oublié, la carte, le carnet, l'historique, l'export et la suppression du compte. Les règles du mot de passe et du pseudo sont vérifiées avec **les mêmes cas partagés que le projet d'origine** (`contracts/*-rule-cases.json`, copiés dans `test/fixtures`).
+116 tests : le parcours complet d'inscription (e-mail, code, profil), la connexion Google, la connexion, la rotation des jetons, le mot de passe oublié, la carte, le carnet, l'historique, l'export et la suppression du compte, et le mapping SIRENE. Les règles du mot de passe et du pseudo sont vérifiées avec **les mêmes cas partagés que l'app Android** (`test/fixtures/*-rule-cases.json`). Si Docker est arrêté, les tests qui touchent la base sont annulés (`cancelled`).
 
 ## Organisation du code
 
