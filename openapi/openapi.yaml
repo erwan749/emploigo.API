@@ -895,8 +895,16 @@ components:
     Job:
       name: job
       in: query
-      description: Libellé exact d'un métier ROME (tel que suggéré) — les établissements qui l'exercent
-      schema: { type: string, maxLength: 255 }
+      description: |
+        Libellé exact d'un métier ROME (tel que suggéré) : les établissements qui l'exercent.
+        Répétable (`?job=A&job=B`, 20 au plus) : les établissements qui exercent au moins un de ces
+        métiers. Pas de séparation par virgules, un libellé peut en contenir une.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 20
+        items: { type: string, maxLength: 255 }
     Sector:
       name: sector
       in: query

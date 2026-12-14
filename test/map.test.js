@@ -55,6 +55,12 @@ describe('recherche', () => {
     assert.equal(commas.body.total, 2);
     const job = await get(`/api/establishments?job=${encodeURIComponent('Boulanger / Boulangère')}`).expect(200);
     assert.deepEqual(job.body.items.map((i) => i.siret), ['99900000100011']);
+    const several = await get(
+      `/api/establishments?job=${encodeURIComponent('Boulanger / Boulangère')}&job=${encodeURIComponent('Métier inconnu')}`,
+    ).expect(200);
+    assert.deepEqual(several.body.items.map((i) => i.siret), ['99900000100011']);
+    const tooMany = Array.from({ length: 21 }, (_, i) => 'job=M' + i).join('&');
+    await get('/api/establishments?' + tooMany).expect(400);
     const both = await get(`/api/establishments?sector=HEALTH&job=${encodeURIComponent('Boulanger / Boulangère')}`).expect(200);
     assert.equal(both.body.total, 0);
     const types = await get('/api/establishments?companyType=TEMP_AGENCY').expect(200);

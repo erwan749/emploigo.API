@@ -73,11 +73,12 @@ function sortOrigin(criteria) {
 function whereClauses(criteria, params) {
   const where = [`WHERE ${PUBLISHED}`];
   if (criteria.text) where.push(textMatches(SEARCHED, params.named('text', criteria.text)));
-  if (criteria.job) {
+  // Un établissement qui exerce au moins un des métiers choisis.
+  if (criteria.jobs.length) {
     where.push(`AND EXISTS (
       SELECT 1 FROM reference.jobs j
       JOIN reference.job_activities ja ON ja.rome_code = j.rome_code
-      WHERE j.label = ${params.add(criteria.job)}
+      WHERE j.label = ANY(${params.add(criteria.jobs)}::text[])
         AND ja.nomenclature = e.activity_nomenclature AND ja.activity_code = e.activity_code)`);
   }
   if (criteria.sectors.length) where.push(`AND a.sector_code = ANY(${params.add(criteria.sectors)}::text[])`);
