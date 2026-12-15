@@ -116,6 +116,15 @@ describe('inscription', () => {
     const { rows } = await query('SELECT terms_accepted_at FROM accounts WHERE username = $1', ['lea']);
     assert.ok(rows[0].terms_accepted_at, 'date d’acceptation des CGU reprise de l’écran 06');
   });
+
+  it('accepte un pseudo avec un tiret, puis la connexion avec ce pseudo', async () => {
+    const { body } = await api().post('/api/auth/signup').send(signupBody({ email: 'jean.marc@example.org' })).expect(202);
+    const { registrationId } = body;
+    await api().post('/api/auth/signup/verify').send({ registrationId, code: lastCode('jean.marc@example.org') }).expect(200);
+    const ok = await api().post('/api/auth/signup/confirm').send({ registrationId, username: 'Jean-Marc', avatar: 'AVATAR_1' }).expect(201);
+    assert.equal(ok.body.account.username, 'jean-marc');
+    await api().post('/api/auth/login').send({ identifier: 'Jean-Marc', password: PASSWORD }).expect(200);
+  });
 });
 
 describe('connexion et jetons', () => {

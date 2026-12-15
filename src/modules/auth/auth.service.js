@@ -30,7 +30,7 @@ function checkNewPassword(password, confirmation) {
 function checkUsername(value) {
   const username = normalizeUsername(value);
   if (!username) {
-    throw new ApiError(422, 'INVALID_USERNAME', 'Pseudo : 2 à 32 lettres sans accent, chiffres, _ ou ., sans deux points de suite');
+    throw new ApiError(422, 'INVALID_USERNAME', 'Pseudo : 2 à 32 lettres sans accent, chiffres, -, _ ou ., sans deux points de suite');
   }
   return username;
 }

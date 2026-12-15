@@ -202,7 +202,7 @@ paths:
                 registrationId: { type: string, format: uuid }
                 username:
                   type: string
-                  description: 2 à 32 lettres sans accent, chiffres, _ ou ., sans deux points de suite ; enregistré en minuscules
+                  description: 2 à 32 lettres sans accent, chiffres, -, _ ou ., sans deux points de suite ; enregistré en minuscules
                   example: jeune_dijon
                 avatar: { $ref: '#/components/schemas/Avatar' }
                 acceptedTerms:

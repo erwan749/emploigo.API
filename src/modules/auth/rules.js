@@ -35,9 +35,9 @@ export function passwordMissing(password) {
 }
 
 // Vérifié AVANT la mise en minuscules : le signe kelvin (K) deviendrait un k ASCII.
-const USERNAME = /^(?!.*\.\.)[A-Za-z0-9_.]{2,32}$/;
+const USERNAME = /^(?!.*\.\.)[A-Za-z0-9_.-]{2,32}$/;
 
-/** Le pseudo tel qu'enregistré (2 à 32 lettres sans accent, chiffres, _ ou .), ou null s'il est refusé. */
+/** Le pseudo tel qu'enregistré (2 à 32 lettres sans accent, chiffres, -, _ ou .), ou null s'il est refusé. */
 export function normalizeUsername(value) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
