@@ -51,7 +51,9 @@
       "input": "jeune..dijon",
       "accepted": false
     },
-    { "name": "tiret", "input": "jeune-dijon", "accepted": false },
+    { "name": "tiret", "input": "jeune-dijon", "accepted": true, "stored": "jeune-dijon" },
+    { "name": "tirets en tête, en fin et de suite", "input": "-Jeune--21-", "accepted": true, "stored": "-jeune--21-" },
+    { "name": "tiret long (demi-cadratin)", "input": "jeune–dijon", "accepted": false },
     { "name": "espace interne", "input": "jeune dijon", "accepted": false },
     { "name": "lettre accentuée", "input": "léa", "accepted": false },
     { "name": "accent combinant", "input": "léa", "accepted": false },
