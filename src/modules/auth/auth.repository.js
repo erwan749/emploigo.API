@@ -2,7 +2,7 @@
 import { query } from '../../db.js';
 
 const ACCOUNT_COLUMNS = `id, public_id, email, username, avatar, password_hash, google_sub, role,
-  credential_version, created_at, last_login_at`;
+  credential_version, created_at, last_login_at, erasure_scheduled_at`;
 
 export async function findAccountByEmail(email, client) {
   const { rows } = await query(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE email = $1`, [email], client);
@@ -65,12 +65,82 @@ export async function touchLogin(accountId, newHash) {
 /** Nouveau mot de passe : la version augmente, tous les JWT et jetons de rafraîchissement tombent. */
 export async function changePassword(client, accountId, passwordHash) {
   const { rows } = await query(
-    `UPDATE accounts SET password_hash = $2, credential_version = credential_version + 1
+    `UPDATE accounts SET password_hash = $2, credential_version = credential_version + 1,
+      password_failed_attempts = 0, password_locked_until = NULL
      WHERE id = $1 RETURNING ${ACCOUNT_COLUMNS}`,
     [accountId, passwordHash],
     client,
   );
   await query('UPDATE refresh_tokens SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL', [accountId], client);
+  return rows[0];
+}
+
+// --- Suppression du compte en deux temps ----------------------------------------------------------
+
+/**
+ * Demande de suppression : l'effacement est prévu dans `days` jours. La version augmente et les
+ * jetons de rafraîchissement sont révoqués : toutes les sessions tombent tout de suite.
+ */
+export async function requestAccountDeletion(client, accountId, days) {
+  const { rows } = await query(
+    `UPDATE accounts SET deletion_requested_at = now(),
+      erasure_scheduled_at = now() + make_interval(days => $2),
+      credential_version = credential_version + 1
+    WHERE id = $1 RETURNING erasure_scheduled_at`,
+    [accountId, days],
+    client,
+  );
+  await query(
+    'UPDATE refresh_tokens SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL',
+    [accountId],
+    client,
+  );
+  return rows[0].erasure_scheduled_at;
+}
+
+/** Annule une demande de suppression en cours. Renvoie true si une demande a été annulée. */
+export async function cancelAccountDeletion(accountId) {
+  const { rowCount } = await query(
+    `UPDATE accounts SET deletion_requested_at = NULL, erasure_scheduled_at = NULL
+     WHERE id = $1 AND erasure_scheduled_at > now()`,
+    [accountId],
+  );
+  return rowCount > 0;
+}
+
+// --- Blocage du changement de mot de passe -------------------------------------------------------
+
+/** Le blocage en cours (fin et secondes restantes), ou null si le compte n'est pas bloqué. */
+export async function passwordLock(accountId) {
+  const { rows } = await query(
+    `SELECT password_locked_until AS until,
+       ceil(extract(epoch FROM (password_locked_until - now())))::int AS seconds
+     FROM accounts WHERE id = $1 AND password_locked_until > now()`,
+    [accountId],
+  );
+  return rows[0] ?? null;
+}
+
+/**
+ * Note un échec sur le mot de passe actuel. Au bout de maxFailures échecs, le compte est bloqué
+ * pendant lockMinutes. Un échec après la fin d'un blocage repart de 1.
+ * Une seule requête UPDATE : deux échecs simultanés ne peuvent pas se perdre.
+ */
+export async function recordPasswordFailure(accountId, maxFailures, lockMinutes) {
+  const { rows } = await query(
+    `UPDATE accounts SET
+       password_failed_attempts = CASE
+         WHEN password_locked_until <= now() THEN 1
+         ELSE password_failed_attempts + 1 END,
+       password_locked_until = CASE
+         WHEN password_locked_until <= now() THEN NULL
+         WHEN password_failed_attempts + 1 >= $2 THEN now() + make_interval(mins => $3)
+         ELSE password_locked_until END
+     WHERE id = $1
+     RETURNING password_failed_attempts AS attempts, password_locked_until AS until,
+       ceil(extract(epoch FROM (password_locked_until - now())))::int AS seconds`,
+    [accountId, maxFailures, lockMinutes],
+  );
   return rows[0];
 }
 
@@ -218,5 +288,13 @@ export async function purgeExpired() {
   const resets = await query(
     "DELETE FROM password_resets WHERE expires_at < now() - interval '1 day' OR used_at IS NOT NULL",
   );
-  return { registrations: registrations.rowCount, refreshTokens: tokens.rowCount, passwordResets: resets.rowCount };
+  // Effacement définitif des comptes dont la date est passée : le carnet, l'historique et les
+  // jetons partent avec eux (clés étrangères ON DELETE CASCADE).
+  const accounts = await query('DELETE FROM accounts WHERE erasure_scheduled_at <= now()');
+  return {
+    registrations: registrations.rowCount,
+    refreshTokens: tokens.rowCount,
+    passwordResets: resets.rowCount,
+    erasedAccounts: accounts.rowCount,
+  };
 }

@@ -239,7 +239,10 @@ export async function googleSignIn({ idToken }) {
   const { sub, email } = await verifyGoogleIdToken(idToken);
   const outcome = await transaction(async (client) => {
     const linked = await repo.findAccountByGoogleSub(sub, client);
-    if (linked) return { session: await openSession(client, linked) };
+    if (linked) {
+      if (erased(linked)) return { error: googleAccountErased() };
+      return { session: await openSession(client, linked), pendingDeletion: linked };
+    }
 
     const sameEmail = await repo.findAccountByEmail(email, client);
     if (sameEmail) {
@@ -247,8 +250,9 @@ export async function googleSignIn({ idToken }) {
         // L'adresse est déjà liée à un AUTRE compte Google : on ne remplace pas le lien.
         return { error: new ApiError(409, 'GOOGLE_ACCOUNT_MISMATCH', 'Ce compte est lié à un autre compte Google') };
       }
+      if (erased(sameEmail)) return { error: googleAccountErased() };
       const account = await repo.linkGoogle(client, sameEmail.id, sub);
-      return { session: await openSession(client, account), linkedEmail: account.email };
+      return { session: await openSession(client, account), linkedEmail: account.email, pendingDeletion: account };
     }
 
     const id = randomUUID();
@@ -263,6 +267,7 @@ export async function googleSignIn({ idToken }) {
   });
   if (outcome.error) throw outcome.error;
   if (outcome.linkedEmail) await sendMailQuietly(outcome.linkedEmail, templates.googleLinked());
+  if (outcome.pendingDeletion) await cancelPendingDeletion(outcome.pendingDeletion);
   return outcome.registration ? { status: 202, body: outcome.registration } : { status: 200, body: outcome.session };
 }
 
@@ -282,8 +287,11 @@ export async function login({ identifier, password }) {
   }
   const valid = await verifyPassword(account?.password_hash, password);
   if (!account || !valid) throw invalidCredentials();
+  // Date d'effacement passée : le compte est déjà perdu, la purge le retirera à son prochain passage.
+  if (erased(account)) throw invalidCredentials();
 
   await repo.touchLogin(account.id, needsRehash(account.password_hash) ? await hashPassword(password) : null);
+  await cancelPendingDeletion(account);
   return transaction((client) => openSession(client, account));
 }
 
@@ -349,13 +357,32 @@ export async function resetPassword({ token, password, confirmation }) {
   return { changed: true };
 }
 
+const MAX_PASSWORD_FAILURES = 3;
+const PASSWORD_LOCK_MINUTES = 15;
+
+/** 429 : trop d'échecs sur le mot de passe actuel, la modification est bloquée jusqu'à lock.until. */
+const passwordLocked = (lock) =>
+  new ApiError(429, 'PASSWORD_LOCKED', `Trop d’essais : réessaie dans ${Math.ceil(lock.seconds / 60)} min`, {
+    retryAfter: lock.seconds,
+    details: { lockedUntil: lock.until },
+  });
+
 /** Changement du mot de passe connecté : les autres appareils sont déconnectés, celui-ci reçoit une nouvelle session. */
 export async function changeOwnPassword(accountId, { currentPassword, password, confirmation }) {
+  const lock = await repo.passwordLock(accountId);
+  if (lock) throw passwordLocked(lock);
   const account = await repo.findAccountById(accountId);
   if (!(await verifyPassword(account?.password_hash, currentPassword))) {
-    throw new ApiError(401, 'INVALID_CREDENTIALS', 'Mot de passe actuel incorrect');
+    const failure = await repo.recordPasswordFailure(accountId, MAX_PASSWORD_FAILURES, PASSWORD_LOCK_MINUTES);
+    if (failure.until) throw passwordLocked(failure);
+    throw new ApiError(401, 'INVALID_CREDENTIALS', 'Mot de passe actuel incorrect', {
+      details: { remainingAttempts: MAX_PASSWORD_FAILURES - failure.attempts },
+    });
   }
   checkNewPassword(password, confirmation);
+  if (password === currentPassword) {
+    throw new ApiError(400, 'SAME_PASSWORD', 'Le nouveau mot de passe doit être différent de l’ancien');
+  }
   const passwordHash = await hashPassword(password);
   const session = await transaction(async (client) => {
     const updated = await repo.changePassword(client, accountId, passwordHash);
@@ -363,6 +390,48 @@ export async function changeOwnPassword(accountId, { currentPassword, password, 
   });
   await sendMailQuietly(account.email, templates.passwordChanged());
   return session;
+}
+
+// --- Suppression du compte ------------------------------------------------------------------------
+
+/** Délai avant l'effacement définitif : le jeune peut changer d'avis en se reconnectant. */
+export const ERASURE_DELAY_DAYS = 10;
+
+/** Vrai si la date d'effacement est passée : le compte n'est plus utilisable. */
+function erased(account) {
+  return Boolean(account.erasure_scheduled_at) && account.erasure_scheduled_at <= new Date();
+}
+
+const googleAccountErased = () => new ApiError(401, 'INVALID_CREDENTIALS', 'Ce compte a été supprimé');
+
+/** Se reconnecter pendant les 10 jours annule la demande de suppression. */
+async function cancelPendingDeletion(account) {
+  if (account.erasure_scheduled_at && (await repo.cancelAccountDeletion(account.id))) {
+    await sendMailQuietly(account.email, templates.accountDeletionCancelled());
+  }
+}
+
+/**
+ * Demande de suppression (RGPD, article 17) : le mot de passe est redemandé (ou une connexion Google
+ * récente pour un compte sans mot de passe), puis la demande est enregistrée et toutes les sessions
+ * sont fermées dans une seule transaction (aucun état partiel). La purge efface le compte à la date renvoyée.
+ */
+export async function requestAccountDeletion(account, { password, idToken }) {
+  if (account.password_hash) {
+    if (!(await verifyPassword(account.password_hash, password ?? ''))) {
+      throw new ApiError(401, 'INVALID_CREDENTIALS', 'Mot de passe incorrect');
+    }
+  } else {
+    const google = idToken ? await verifyGoogleIdToken(idToken) : null;
+    if (google?.sub !== account.google_sub) {
+      throw new ApiError(401, 'INVALID_CREDENTIALS', 'Reconnecte-toi avec Google pour confirmer');
+    }
+  }
+  const erasureScheduledAt = await transaction((client) =>
+    repo.requestAccountDeletion(client, account.id, ERASURE_DELAY_DAYS),
+  );
+  await sendMailQuietly(account.email, templates.accountDeletionRequested(erasureScheduledAt));
+  return { erasureScheduledAt };
 }
 
 export { verifyPassword };

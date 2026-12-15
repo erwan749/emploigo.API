@@ -217,4 +217,56 @@ describe('compte', () => {
     await api().get('/api/me').set(bearer(youth)).expect(401);
     await api().get('/api/me').set(bearer(session.body)).expect(200);
   });
+
+  it("refuse un nouveau mot de passe identique à l'ancien", async () => {
+    const youth = await createYouth('iris');
+    const res = await api()
+      .put('/api/me/password')
+      .set(bearer(youth))
+      .send({ currentPassword: PASSWORD, password: PASSWORD, confirmation: PASSWORD })
+      .expect(400);
+    assert.equal(res.body.code, 'SAME_PASSWORD');
+    // Rien n'a changé : l'ancienne session est toujours valable.
+    await api().get('/api/me').set(bearer(youth)).expect(200);
+  });
+
+  const changeAttempt = (youth, currentPassword) =>
+    api()
+      .put('/api/me/password')
+      .set(bearer(youth))
+      .send({ currentPassword, password: 'Nouveau4!mdp', confirmation: 'Nouveau4!mdp' });
+
+  it('bloque la modification du mot de passe 15 minutes après 3 échecs', async () => {
+    const youth = await createYouth('lena');
+    const first = await changeAttempt(youth, 'Faux1!faux').expect(401);
+    assert.equal(first.body.details.remainingAttempts, 2);
+    const second = await changeAttempt(youth, 'Faux1!faux').expect(401);
+    assert.equal(second.body.details.remainingAttempts, 1);
+
+    const third = await changeAttempt(youth, 'Faux1!faux').expect(429);
+    assert.equal(third.body.code, 'PASSWORD_LOCKED');
+    assert.ok(Number(third.headers['retry-after']) > 14 * 60, 'environ 15 minutes à attendre');
+
+    // Pendant le blocage, même le bon mot de passe est refusé.
+    const locked = await changeAttempt(youth, PASSWORD).expect(429);
+    assert.equal(locked.body.code, 'PASSWORD_LOCKED');
+  });
+
+  it('débloque après 15 minutes et remet le compteur à zéro après un succès', async () => {
+    const youth = await createYouth('milo');
+    for (let i = 0; i < 3; i++) await changeAttempt(youth, 'Faux1!faux');
+
+    // On simule la fin du blocage : sa date de fin passe dans le passé.
+    await query("UPDATE accounts SET password_locked_until = now() - interval '1 second' WHERE username = 'milo'");
+
+    const retry = await changeAttempt(youth, 'Faux1!faux').expect(401);
+    assert.equal(retry.body.details.remainingAttempts, 2, 'le compteur repart de zéro après le blocage');
+
+    await changeAttempt(youth, PASSWORD).expect(200);
+    const { rows } = await query(
+      "SELECT password_failed_attempts, password_locked_until FROM accounts WHERE username = 'milo'",
+    );
+    assert.equal(rows[0].password_failed_attempts, 0);
+    assert.equal(rows[0].password_locked_until, null);
+  });
 });

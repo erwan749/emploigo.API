@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { query } from '../src/db.js';
+import { purgeExpired } from '../src/modules/auth/auth.repository.js';
 import { PASSWORD, api, bearer, closeDatabase, createYouth, resetDatabase } from './helpers.js';
 
 const BAKERY = '99900000100011';
@@ -107,13 +108,18 @@ describe('RGPD', () => {
     assert.equal(res.body.account.password_hash, undefined);
   });
 
-  it('supprime le compte et tout ce qui s’y rattache, après le mot de passe', async () => {
+  it('supprime le compte et tout ce qui s’y rattache, 10 jours après la demande', async () => {
     const me = as(youth);
     const wrong = await me.del('/api/me', { password: 'Faux1!faux' }).expect(401);
     assert.equal(wrong.body.code, 'INVALID_CREDENTIALS');
-    await me.del('/api/me', { password: PASSWORD }).expect(204);
+    await me.del('/api/me', { password: PASSWORD }).expect(202);
     await me.get('/api/me').expect(401);
+    // On simule les 10 jours écoulés, puis la purge planifiée passe.
+    await query(
+      "UPDATE accounts SET deletion_requested_at = now() - interval '10 days', erasure_scheduled_at = now() - interval '1 second' WHERE username = 'zoe'",
+    );
     await api().post('/api/auth/login').send({ identifier: 'zoe', password: PASSWORD }).expect(401);
+    await purgeExpired();
     const { rows } = await query(
       `SELECT (SELECT count(*) FROM accounts WHERE username = 'zoe') AS accounts,
               (SELECT count(*) FROM logbook_entries l JOIN accounts a ON a.id = l.account_id WHERE a.username = 'zoe') AS logbook,
