@@ -96,10 +96,18 @@ describe('connexion Google', () => {
     assert.equal(other.body.code, 'GOOGLE_ACCOUNT_MISMATCH');
   });
 
-  it('supprime un compte Google en redemandant Google, pas un mot de passe', async () => {
+  it('demande la suppression d’un compte Google en redemandant Google, pas un mot de passe', async () => {
     const session = (await api().post('/api/auth/google').send({ idToken: await googleToken() }).expect(200)).body;
     await api().delete('/api/me').set(bearer(session)).send({ password: 'nimporte' }).expect(401);
     await api().delete('/api/me').set(bearer(session)).send({ idToken: await googleToken({ sub: 'google-sub-2', email: 'x@gmail.com' }) }).expect(401);
-    await api().delete('/api/me').set(bearer(session)).send({ idToken: await googleToken() }).expect(204);
+    const res = await api().delete('/api/me').set(bearer(session)).send({ idToken: await googleToken() }).expect(202);
+    assert.ok(res.body.erasureScheduledAt, 'date d’effacement renvoyée');
+    await api().get('/api/me').set(bearer(session)).expect(401);
+
+    // Se reconnecter avec Google pendant les 10 jours annule la demande.
+    const again = (await api().post('/api/auth/google').send({ idToken: await googleToken() }).expect(200)).body;
+    await api().get('/api/me').set(bearer(again)).expect(200);
+    const { rows } = await query('SELECT erasure_scheduled_at FROM accounts WHERE google_sub = $1', ['google-sub-1']);
+    assert.equal(rows[0].erasure_scheduled_at, null);
   });
 });

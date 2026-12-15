@@ -286,6 +286,10 @@ paths:
       operationId: login
       tags: [Authentification]
       summary: Se connecter avec un email ou un pseudo
+      description: >-
+        Une connexion réussie annule une demande de suppression du compte en cours (voir
+        `DELETE /api/me`) ; un email le confirme. Après la date d'effacement, la connexion est
+        refusée comme pour un compte inconnu. Il en va de même pour la connexion Google.
       security: []
       requestBody:
         required: true
@@ -445,11 +449,12 @@ paths:
     delete:
       operationId: deleteMe
       tags: [Compte]
-      summary: Supprimer son compte et toutes ses données (RGPD, droit à l'effacement)
+      summary: Demander la suppression de son compte et de toutes ses données (RGPD, droit à l'effacement)
       description: |
         Le mot de passe est redemandé. Un compte créé par Google (sans mot de passe) envoie à la place
-        un nouvel `idToken` Google du même compte. Le carnet, l'historique et les sessions sont
-        supprimés avec le compte.
+        un nouvel `idToken` Google du même compte. La demande ferme toutes les sessions et un email
+        indique la date d'effacement. Le compte, le carnet et l'historique sont supprimés définitivement
+        10 jours plus tard par la purge planifiée. Se reconnecter avant cette date annule la demande.
       requestBody:
         required: true
         content:
@@ -460,11 +465,23 @@ paths:
                 password: { type: string, format: password }
                 idToken: { type: string, description: 'Compte Google sans mot de passe seulement' }
       responses:
-        '204': { description: Compte supprimé }
+        '202':
+          description: Demande enregistrée, sessions fermées
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [erasureScheduledAt]
+                properties:
+                  erasureScheduledAt:
+                    type: string
+                    format: date-time
+                    description: Date de l'effacement définitif (10 jours après la demande)
         '400': { $ref: '#/components/responses/InvalidInput' }
         '401':
           description: Non connecté, ou mot de passe incorrect (`INVALID_CREDENTIALS`)
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
 
   /api/me/password:
     put:
@@ -490,10 +507,13 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Session' }
         '400':
-          description: Entrée invalide ou mot de passe trop faible (`WEAK_PASSWORD`)
+          description: Entrée invalide, mot de passe trop faible (`WEAK_PASSWORD`) ou identique à l'actuel (`SAME_PASSWORD`)
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '401':
-          description: Non connecté, ou mot de passe actuel incorrect (`INVALID_CREDENTIALS`)
+          description: Non connecté, ou mot de passe actuel incorrect (`INVALID_CREDENTIALS`, essais restants dans `details.remainingAttempts`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429':
+          description: Modification bloquée 15 minutes après 3 échecs (`PASSWORD_LOCKED`, en-tête Retry-After, fin du blocage dans `details.lockedUntil`) ou limite de débit (`RATE_LIMITED`)
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
 
   /api/me/export:
@@ -987,6 +1007,8 @@ components:
           enum:
             - INVALID_INPUT
             - WEAK_PASSWORD
+            - SAME_PASSWORD
+            - PASSWORD_LOCKED
             - INVALID_USERNAME
             - USERNAME_UNAVAILABLE
             - ACCOUNT_ALREADY_EXISTS

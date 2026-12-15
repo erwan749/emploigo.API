@@ -1,13 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../../db.js';
-import { ApiError } from '../../errors.js';
-import { sendMailQuietly, templates } from '../../mail/mailer.js';
 import { authenticate } from '../../middlewares/authenticate.js';
 import { codeLimiter } from '../../middlewares/rate-limit.js';
 import { validateBody } from '../../middlewares/validate.js';
-import { changeOwnPassword, publicAccount, verifyPassword } from '../auth/auth.service.js';
-import { verifyGoogleIdToken } from '../auth/google.js';
+import { changeOwnPassword, publicAccount, requestAccountDeletion } from '../auth/auth.service.js';
 import { AVATARS } from '../auth/rules.js';
 
 // Le compte du jeune connecté : profil, avatar, mot de passe, export et suppression (RGPD).
@@ -71,19 +68,9 @@ accountRouter.get('/export', async (req, res) => {
  */
 const deletion = z.object({ password: password.optional(), idToken: z.string().min(1).max(4096).optional() });
 
+// Demande de suppression : le compte est effacé 10 jours plus tard, sauf si le jeune se reconnecte.
 accountRouter.delete('/', codeLimiter, validateBody(deletion), async (req, res) => {
-  if (req.account.password_hash) {
-    if (!(await verifyPassword(req.account.password_hash, req.body.password ?? ''))) {
-      throw new ApiError(401, 'INVALID_CREDENTIALS', 'Mot de passe incorrect');
-    }
-  } else {
-    const google = req.body.idToken ? await verifyGoogleIdToken(req.body.idToken) : null;
-    if (google?.sub !== req.account.google_sub) {
-      throw new ApiError(401, 'INVALID_CREDENTIALS', 'Reconnecte-toi avec Google pour confirmer');
-    }
-  }
-  await query('DELETE FROM accounts WHERE id = $1', [req.account.id]);
-  await sendMailQuietly(req.account.email, templates.accountDeleted());
-  req.log?.info('Compte supprimé à la demande du jeune');
-  res.status(204).end();
+  const result = await requestAccountDeletion(req.account, req.body);
+  req.log?.info('Suppression du compte demandée par le jeune');
+  res.status(202).json(result);
 });

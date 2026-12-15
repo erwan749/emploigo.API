@@ -146,7 +146,7 @@ Les `operationId` de l'OpenAPI permettent de générer un client Kotlin (OpenAPI
 
 ## Sécurité et RGPD
 
-- **Mots de passe** : Argon2id (paramètres minimum OWASP). Règle : 12 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial. Comparaison à temps constant, même quand le compte n'existe pas.
+- **Mots de passe** : Argon2id (paramètres minimum OWASP). Règle : 12 à 128 caractères, avec majuscule, minuscule, chiffre et caractère spécial. Changement du mot de passe bloqué 15 minutes après 3 erreurs sur le mot de passe actuel, et refusé s'il est identique à l'ancien. Comparaison à temps constant, même quand le compte n'existe pas.
 - **JWT** : HS256 imposé (pas de `alg: none`), émetteur et audience vérifiés, aucune donnée personnelle dedans. Le compte est relu à chaque requête : changer de mot de passe ou supprimer le compte coupe l'accès tout de suite.
 - **Pas d'énumération des comptes** : l'inscription et le mot de passe oublié répondent pareil, que l'adresse ait un compte ou non.
 - **Codes et liens** : seule leur empreinte est stockée (HMAC / SHA-256). 5 essais par code, inscription supprimée après 15 échecs, renvoi au plus 1 fois par minute, lien de réinitialisation valable 30 min et une seule fois.
@@ -154,7 +154,7 @@ Les `operationId` de l'OpenAPI permettent de générer un client Kotlin (OpenAPI
 - **Injection SQL** : toutes les requêtes sont paramétrées.
 - **En-têtes** : Helmet, CORS fermé par défaut, corps JSON limité à 20 ko.
 - **Minimisation** : e-mail, pseudo, avatar et hachage du mot de passe, rien de plus. Aucune colonne de position dans les tables des jeunes (c'est vérifié par un test).
-- **Droits des jeunes** : export de toutes leurs données (`GET /api/me/export`), effacement de l'historique, suppression du compte en cascade.
+- **Droits des jeunes** : export de toutes leurs données (`GET /api/me/export`), effacement de l'historique, suppression du compte en cascade, 10 jours après la demande (se reconnecter avant annule la demande ; la purge horaire efface le compte à la date prévue).
 - **Durées de conservation** : inscriptions non validées supprimées après 24 h ; jetons et liens expirés purgés toutes les heures (`PURGE_INTERVAL_MINUTES`, ou `npm run purge` en tâche planifiée).
 
 ## Pour l'équipe OPS
